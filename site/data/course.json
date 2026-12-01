@@ -14,8 +14,15 @@
     {
       "n": 1,
       "co": "CO1",
+      "estTime": "~20 min estimate",
+      "prereq": "Docker, kind, kubectl",
       "topic": "Build a multi-node cluster with kind; identify control-plane Pods; deploy, scale and expose an app",
-      "outcome": "Match each event in the cluster to the component that caused it.",
+      "outcome": "Build a 3-node cluster, watch Pods self-heal, and expose an app on localhost.",
+      "takeaways": [
+        "kind runs each Kubernetes node inside a Docker container.",
+        "Deployments replace deleted Pods automatically; bare Pods do not.",
+        "Node failure eviction waits about 5 minutes after NotReady."
+      ],
       "story": "When you first hear about Kubernetes, it sounds abstract until you actually spin up a cluster on your own machine. In this lab, we start with a blank terminal, wire up a 3-node cluster inside Docker using kind, peek into kube-system to see the control-plane Pods running, and then deliberately break things, killing a Pod and stopping a worker node, to watch Kubernetes heal itself.",
       "storyArc": {
         "beat": "Chapter 1: The Setup & First Self-Heal",
@@ -30,8 +37,15 @@
     {
       "n": 2,
       "co": "CO1",
+      "estTime": "~25 min estimate",
+      "prereq": "Lab 1 (3-node kind cluster)",
       "topic": "Trace 'kubectl create deployment' end to end using events, etcdctl, crictl and kubelet logs",
       "outcome": "Match each event in the cluster to the component that caused it.",
+      "takeaways": [
+        "kubectl sends HTTP requests to kube-apiserver; -v=6 shows every call.",
+        "ownerReferences link Deployment → ReplicaSet → Pods.",
+        "resourceVersion prevents concurrent edits via 409 Conflict."
+      ],
       "story": "We type `kubectl create deployment` in one second, and a container appears. Have you ever wondered what actually happened in between? Here we follow a single Deployment like a detective, watching the HTTP POST hit kube-apiserver, reading the raw key inside etcd, checking the Pod sandbox with crictl, and even forcing a 409 Conflict to see optimistic concurrency in action.",
       "storyArc": {
         "beat": "Chapter 2: Behind the Scenes",
@@ -46,14 +60,21 @@
     {
       "n": 3,
       "co": "CO1",
+      "estTime": "~30 min estimate",
+      "prereq": "Lab 1 cluster, Go",
       "topic": "Write a first controller with client-go: informer, work queue and reconcile of a deleted object",
       "outcome": "Run a client-go controller that heals a deleted object and catches up after a restart.",
+      "takeaways": [
+        "SharedInformerFactory caches resources locally via list + watch.",
+        "Work queues deduplicate keys and retry transient errors.",
+        "Level-triggered reconcile() catches up automatically after downtime."
+      ],
       "story": "In Lab 2 we watched Kubernetes' built-in controllers do their job. Today we build our own in Go with client-go. We start with a simple rule, every labelled Namespace gets a ConfigMap, and then test our own code by deleting objects, stopping the controller mid-work, running two copies at once, and discovering what happens when a label is removed.",
       "storyArc": {
         "beat": "Chapter 3: Teaching Kubernetes a New Rule",
         "hook": "Teammate: \"Every time we create a team namespace, someone forgets to add the welcome ConfigMap, can Kubernetes create and heal it automatically?\"",
         "break": "Manual setup drifts the moment someone deletes a ConfigMap or creates a namespace while automation is offline.",
-        "fix": "Write a Go controller using client-go informers, a rate-limiting work queue, and an idempotent reconcile() loop, plus cleanup on label removal.",
+        "fix": "Write a Go controller using client-go informers, a rate-limiting work queue, and an idempotent reconcile() loop, then add label-removal cleanup in PostLab Task 3.",
         "verify": "Delete the ConfigMap, restart after downtime, run two controllers at once, and unlabel a namespace to verify cleanup."
       },
       "tools": ["docker", "kind", "kubectl", "go"],
@@ -62,8 +83,15 @@
     {
       "n": 4,
       "co": "CO1",
+      "estTime": "~25 min estimate",
+      "prereq": "Lab 1 cluster, Git",
       "topic": "Read the scheduler source, list default plugins and diagnose Pending Pods from FailedScheduling events",
       "outcome": "Trace a scheduling failure message to the plugin and source line that caused it.",
+      "takeaways": [
+        "Every Pending Pod prints its rejection reason in kubectl describe.",
+        "Filter plugins eliminate ineligible nodes; Score plugins rank the rest.",
+        "Fixing a label, toleration, or cordon schedules the Pod automatically."
+      ],
       "story": "Everyone hits a stuck `Pending` Pod eventually. Instead of guessing what went wrong, we sparse-clone the real Kubernetes v1.37.0 scheduler source code, find the exact Filter and Score plugins, and then intentionally break scheduling five different ways so we can trace every `FailedScheduling` message straight back to the Go code that wrote it.",
       "storyArc": {
         "beat": "Chapter 4: The 2 AM Pending Pod Mystery",
@@ -78,8 +106,15 @@
     {
       "n": 5,
       "co": "CO2",
+      "estTime": "~25 min estimate",
+      "prereq": "Lab 3, Go, kubebuilder",
       "topic": "Scaffold the Website operator with kubebuilder; generate CRD YAML from Go types and test OpenAPI validation",
       "outcome": "Scaffold an operator project, enforce CRD validation rules, and observe Reconcile() fire on valid resources.",
+      "takeaways": [
+        "Kubebuilder markers compile Go struct tags into OpenAPI CRD rules.",
+        "kube-apiserver rejects invalid Custom Resources before etcd.",
+        "Reconcile() only fires when a resource changes or is created."
+      ],
       "story": "In Lab 3 we wrote a controller that watched namespaces with a magic label. Here we take the next step with Kubebuilder: we teach the Kubernetes API server a brand-new `Website` resource (`web.klu.edu/v1alpha1`), add OpenAPI validation markers so invalid manifests get rejected at the door, and watch `WebsiteReconciler` reconcile valid resources.",
       "storyArc": {
         "beat": "Chapter 5: Teaching Kubernetes a New Resource",

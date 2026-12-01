@@ -490,46 +490,56 @@
     updateProg();
   }
 
-  /* home: intentional skeleton reveal for chapter cards */
-  const chapGrid = document.querySelector('.chap-grid');
-  if (chapGrid) {
-    runWithSkeleton(chapGrid, () => Promise.resolve(), { variant: 'cards' });
-  }
-
-  /* screenshot loading skeleton (min 900ms) & error fallback + lightbox with aria-busy */
-  document.querySelectorAll('.shot img').forEach((im) => {
+  /* screenshot loading skeleton (lazy via IntersectionObserver, only while loading) & error fallback */
+  const initShot = (im) => {
     const fig = im.closest('.shot');
     const link = im.closest('a');
     if (!fig || !link) return;
-    const waitImg = (signal) => new Promise((resolve, reject) => {
-      if (im.complete) {
-        if (im.naturalWidth === 0) reject(new Error('Image failed'));
-        else resolve();
-        return;
+    const onErr = () => {
+      fig.classList.remove('is-loading');
+      fig.classList.add('is-error');
+      if (!fig.querySelector('.shot-err')) {
+        const p = document.createElement('p');
+        p.className = 'shot-err';
+        p.textContent = 'Screenshot could not be loaded.';
+        fig.appendChild(p);
       }
-      const onLoad = () => resolve();
-      const onErr = () => reject(new Error('Image failed'));
-      im.addEventListener('load', onLoad, { once: true, signal });
-      im.addEventListener('error', onErr, { once: true, signal });
+    };
+    if (im.complete) {
+      if (im.naturalWidth === 0) onErr();
+      else fig.classList.remove('is-loading');
+      return;
+    }
+    const waitImg = (signal) => new Promise((resolve, reject) => {
+      im.addEventListener('load', () => resolve(), { once: true, signal });
+      im.addEventListener('error', () => reject(new Error('Image failed')), { once: true, signal });
     });
     runWithSkeleton(link, waitImg, {
       variant: 'fill',
       dark: true,
       flush: true,
+      minMs: 0,
       busyTarget: fig,
       onReady: () => { fig.classList.remove('is-loading'); },
       onError: () => {
         fig.classList.remove('is-loading');
-        fig.classList.add('is-error');
-        if (!fig.querySelector('.shot-err')) {
-          const p = document.createElement('p');
-          p.className = 'shot-err';
-          p.textContent = 'Screenshot could not be loaded.';
-          fig.appendChild(p);
-        }
+        onErr();
       },
     });
-  });
+  };
+  const shots = [...document.querySelectorAll('.shot img')];
+  if (shots.length && 'IntersectionObserver' in window) {
+    const sio = new IntersectionObserver((entries) => {
+      entries.forEach((en) => {
+        if (!en.isIntersecting) return;
+        sio.unobserve(en.target);
+        initShot(en.target);
+      });
+    }, { rootMargin: '120px' });
+    shots.forEach((im) => sio.observe(im));
+  } else {
+    shots.forEach(initShot);
+  }
 
   const box = document.querySelector('.lightbox');
   if (box) {
@@ -761,6 +771,35 @@
             if (pods) pods.innerHTML = `<span class="k8s-pod-pill is-dead">${CM_HEX}<span>spec.message: "" (minLength 1)</span></span>`;
             out.innerHTML = '<code>The Website "invalid-message" is invalid: spec.message: Invalid value: "": spec.message in body should be at least 1 chars long</code>';
           }
+        } else if (kind === 'yaml') {
+          const yamlSnippets = {
+            deploy: {
+              st: 'web.yaml (Lab 1 & 2)',
+              code: 'apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 3\n  selector:\n    matchLabels:\n      app: web\n  template:\n    metadata:\n      labels:\n        app: web\n    spec:\n      containers:\n        - name: nginx\n          image: nginx:1.27\n          ports:\n            - containerPort: 80',
+              why: '<strong>Why it works:</strong> <code>selector.matchLabels.app: web</code> must match <code>template.metadata.labels.app: web</code> so the ReplicaSet knows which Pods it owns.',
+            },
+            kind: {
+              st: 'kind-3node.yaml (Lab 1 & 5)',
+              code: 'kind: Cluster\napiVersion: kind.x-k8s.io/v1alpha4\nname: klu\nnodes:\n  - role: control-plane\n  - role: worker\n  - role: worker',
+              why: '<strong>Why it works:</strong> <code>name: klu</code> sets the kubeconfig context (<code>kind-klu</code>), and each <code>role</code> spawns a Docker container acting as control-plane or worker.',
+            },
+            sched: {
+              st: 'spread-tol.yaml (Lab 4)',
+              code: 'spec:\n  replicas: 4\n  template:\n    spec:\n      tolerations:\n        - key: exam\n          operator: Equal\n          value: running\n          effect: NoSchedule',
+              why: '<strong>Why it works:</strong> Matching <code>tolerations</code> lets <code>TaintToleration</code> allow scheduling on tainted nodes instead of leaving Pods <code>Pending</code>.',
+            },
+            crd: {
+              st: 'website-valid.yaml (Lab 5)',
+              code: 'apiVersion: web.klu.edu/v1alpha1\nkind: Website\nmetadata:\n  name: home\nspec:\n  message: "Welcome to KL University"\n  replicas: 2',
+              why: '<strong>Why it works:</strong> <code>web.klu.edu/v1alpha1</code> routes to your CRD, which enforces <code>MinLength=1</code> on <code>message</code> and <code>1..5</code> on <code>replicas</code>.',
+            },
+          };
+          const item = yamlSnippets[act];
+          if (item) {
+            status.textContent = item.st;
+            if (pods) pods.innerHTML = `<div class="well code"><div class="well-head"><span>yaml</span></div><pre><code>${item.code.replace(/</g, '&lt;')}</code></pre></div>`;
+            out.innerHTML = item.why;
+          }
         }
       };
 
@@ -782,6 +821,198 @@
       b.addEventListener('change', () => { store.set(`tool_${b.dataset.tool}`, b.checked ? '1' : '0'); sync(); });
     });
     sync();
+  }
+
+  /* k8syaml-style interactive Kubernetes YAML configurator */
+  const yamlBuilder = document.querySelector('[data-yaml-builder]');
+  if (yamlBuilder) {
+    const kindTabs = [...yamlBuilder.querySelectorAll('[data-yk]')];
+    const codeEl = yamlBuilder.querySelector('[data-yaml-code]');
+    const fileEl = yamlBuilder.querySelector('[data-yaml-filename]');
+    const copyBtn = yamlBuilder.querySelector('.copy');
+    const explainEl = document.querySelector('[data-yaml-explain]');
+    const getVal = (k) => yamlBuilder.querySelector(`[data-yf="${k}"]`);
+    let currentKind = 'Deployment';
+
+    const WORKLOADS = new Set(['Deployment', 'StatefulSet', 'DaemonSet', 'Pod', 'Job', 'CronJob']);
+    const syncVisibility = () => {
+      const isW = WORKLOADS.has(currentKind);
+      yamlBuilder.querySelectorAll('[data-yg="workload"]').forEach((el) => { el.hidden = !isW; });
+      yamlBuilder.querySelectorAll('[data-yg="namespaced"]').forEach((el) => { el.hidden = currentKind === 'Namespace'; });
+      yamlBuilder.querySelectorAll('[data-yg="replicas-only"]').forEach((el) => { el.hidden = currentKind !== 'Deployment' && currentKind !== 'StatefulSet'; });
+      yamlBuilder.querySelectorAll('[data-yg="cron-only"]').forEach((el) => { el.hidden = currentKind !== 'CronJob'; });
+      yamlBuilder.querySelectorAll('[data-yg="job-only"]').forEach((el) => { el.hidden = currentKind !== 'Job' && currentKind !== 'CronJob'; });
+      yamlBuilder.querySelectorAll('[data-yg="service-only"]').forEach((el) => { el.hidden = currentKind !== 'Service'; });
+      yamlBuilder.querySelectorAll('[data-yg="ingress-only"]').forEach((el) => { el.hidden = currentKind !== 'Ingress'; });
+      yamlBuilder.querySelectorAll('[data-yg="kv-only"]').forEach((el) => { el.hidden = currentKind !== 'ConfigMap' && currentKind !== 'Secret'; });
+      yamlBuilder.querySelectorAll('[data-yg="pvc-only"]').forEach((el) => { el.hidden = currentKind !== 'PersistentVolumeClaim'; });
+      yamlBuilder.querySelectorAll('[data-yg="ns-only"]').forEach((el) => { el.hidden = currentKind !== 'Namespace'; });
+    };
+
+    const escHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+    const renderYaml = () => {
+      const name = getVal('name')?.value.trim() || 'web';
+      const ns = getVal('namespace')?.value.trim() || 'default';
+      const app = getVal('app')?.value.trim() || name;
+      const replicas = Math.max(1, Number(getVal('replicas')?.value || 1));
+      const image = getVal('image')?.value.trim() || 'nginx:1.27';
+      const port = Math.max(1, Number(getVal('port')?.value || 80));
+      const envRaw = getVal('env')?.value.trim() || '';
+      const cmdRaw = getVal('cmd')?.value.trim() || '';
+      const cpu = getVal('cpu')?.value || '';
+      const mem = getVal('mem')?.value || '';
+      const disk = getVal('disktype')?.value || '';
+      const tol = Boolean(getVal('toleration')?.checked);
+      const probe = Boolean(getVal('probe')?.checked);
+      const vol = Boolean(getVal('vol')?.checked);
+      const schedule = getVal('schedule')?.value.trim() || '*/5 * * * *';
+      const backoff = Math.max(0, Number(getVal('backoff')?.value ?? 3));
+      const svcType = getVal('svcType')?.value || 'ClusterIP';
+      const svcPort = Math.max(1, Number(getVal('svcPort')?.value || 80));
+      const ingHost = getVal('ingHost')?.value.trim() || 'app.example.com';
+      const ingPath = getVal('ingPath')?.value.trim() || '/';
+      const cmKey = getVal('cmKey')?.value.trim() || 'APP_ENV';
+      const cmVal = getVal('cmVal')?.value.trim() || 'production';
+      const pvcSize = getVal('pvcSize')?.value.trim() || '5Gi';
+      const pvcMode = getVal('pvcMode')?.value || 'ReadWriteOnce';
+      const nsLabel = getVal('nsLabel')?.value.trim() || 'production';
+
+      const items = [];
+      let yaml = '';
+
+      if (WORKLOADS.has(currentKind)) {
+        const api = currentKind === 'Pod' ? 'v1' : (currentKind === 'Job' || currentKind === 'CronJob') ? 'batch/v1' : 'apps/v1';
+        yaml += `apiVersion: ${api}\nkind: ${currentKind}\nmetadata:\n  name: ${name}\n  namespace: ${ns}\n  labels:\n    app: ${app}\n`;
+        const kindDesc = {
+          Deployment: 'Manages stateless Pods via a ReplicaSet with rolling updates and rollbacks.',
+          StatefulSet: 'Manages stateful Pods with sticky identities (web-0, web-1) and ordered startup.',
+          DaemonSet: 'Runs one Pod copy on every matching worker node (ideal for log/metric agents).',
+          Pod: 'Creates a single standalone Pod without automatic replacement if deleted.',
+          Job: 'Runs Pods to completion (exit 0) for batch tasks or migrations.',
+          CronJob: 'Creates Jobs on a recurring cron schedule.',
+        }[currentKind];
+        items.push({ title: 'apiVersion & kind', snippet: `apiVersion: ${api}\nkind: ${currentKind}`, why: kindDesc });
+        items.push({ title: 'metadata (name, namespace, labels)', snippet: `metadata:\n  name: ${name}\n  namespace: ${ns}\n  labels:\n    app: ${app}`, why: 'Uniquely identifies the object in etcd and attaches labels used by Services and selectors.' });
+
+        const pad = currentKind === 'CronJob' ? '          ' : currentKind === 'Pod' ? '  ' : '      ';
+        let podSpec = `${pad}containers:\n${pad}  - name: ${name}\n${pad}    image: ${image}\n${pad}    ports:\n${pad}      - containerPort: ${port}\n`;
+        if (cmdRaw) {
+          const parts = cmdRaw.split(/\s+/).map((p) => `"${p}"`).join(', ');
+          podSpec += `${pad}    command: [${parts}]\n`;
+        }
+        if (envRaw && envRaw.includes('=')) {
+          const [ek, ...ev] = envRaw.split('=');
+          podSpec += `${pad}    env:\n${pad}      - name: ${ek.trim()}\n${pad}        value: "${ev.join('=').trim()}"\n`;
+        }
+        if (cpu || mem) {
+          podSpec += `${pad}    resources:\n`;
+          if (cpu) podSpec += `${pad}      requests:\n${pad}        cpu: "${cpu}"\n`;
+          if (mem) podSpec += `${pad}      limits:\n${pad}        memory: "${mem}"\n`;
+        }
+        if (probe) {
+          podSpec += `${pad}    readinessProbe:\n${pad}      httpGet:\n${pad}        path: /\n${pad}        port: ${port}\n`;
+        }
+        if (vol) {
+          podSpec += `${pad}    volumeMounts:\n${pad}      - name: cfg\n${pad}        mountPath: /etc/config\n`;
+        }
+        if (currentKind === 'Job' || currentKind === 'CronJob') {
+          podSpec += `${pad}restartPolicy: Never\n`;
+        }
+        if (disk) podSpec += `${pad}nodeSelector:\n${pad}  disktype: ${disk}\n`;
+        if (tol) podSpec += `${pad}tolerations:\n${pad}  - key: dedicated\n${pad}    operator: Equal\n${pad}    value: workload\n${pad}    effect: NoSchedule\n`;
+        if (vol) podSpec += `${pad}volumes:\n${pad}  - name: cfg\n${pad}    configMap:\n${pad}      name: ${name}-config\n`;
+
+        if (currentKind === 'Deployment' || currentKind === 'StatefulSet') {
+          const svcLine = currentKind === 'StatefulSet' ? `  serviceName: ${name}\n` : '';
+          yaml += `spec:\n  replicas: ${replicas}\n${svcLine}  selector:\n    matchLabels:\n      app: ${app}\n  template:\n    metadata:\n      labels:\n        app: ${app}\n    spec:\n${podSpec}`;
+          items.push({ title: 'spec.replicas & selector.matchLabels', snippet: `replicas: ${replicas}\nselector:\n  matchLabels:\n    app: ${app}`, why: `Keeps ${replicas} Pods running. selector.matchLabels must match template.metadata.labels so the controller knows which Pods it owns.` });
+        } else if (currentKind === 'DaemonSet') {
+          yaml += `spec:\n  selector:\n    matchLabels:\n      app: ${app}\n  template:\n    metadata:\n      labels:\n        app: ${app}\n    spec:\n${podSpec}`;
+          items.push({ title: 'selector.matchLabels', snippet: `selector:\n  matchLabels:\n    app: ${app}`, why: 'Matches the Pod template labels so the DaemonSet tracks its per-node Pods.' });
+        } else if (currentKind === 'Job') {
+          yaml += `spec:\n  backoffLimit: ${backoff}\n  template:\n    spec:\n${podSpec}`;
+          items.push({ title: 'backoffLimit & restartPolicy', snippet: `backoffLimit: ${backoff}\nrestartPolicy: Never`, why: `Retries failed Pods up to ${backoff} times before marking the Job failed.` });
+        } else if (currentKind === 'CronJob') {
+          yaml += `spec:\n  schedule: "${schedule}"\n  jobTemplate:\n    spec:\n      backoffLimit: ${backoff}\n      template:\n        spec:\n${podSpec}`;
+          items.push({ title: 'spec.schedule', snippet: `schedule: "${schedule}"`, why: 'Standard 5-field cron expression controlling when Kubernetes spawns each Job.' });
+        } else {
+          yaml += `spec:\n${podSpec}`;
+        }
+
+        items.push({ title: 'containers (image & containerPort)', snippet: `image: ${image}\ncontainerPort: ${port}`, why: `Tells kubelet which image to pull via CRI and documents port ${port}.` });
+        if (cmdRaw) items.push({ title: 'container.command', snippet: `command: [${cmdRaw.split(/\s+/).map((p) => `"${p}"`).join(', ')}]`, why: 'Overrides the container image ENTRYPOINT.' });
+        if (envRaw && envRaw.includes('=')) items.push({ title: 'container.env', snippet: `env:\n  - name: ${envRaw.split('=')[0].trim()}`, why: 'Injects environment variables into the container process at startup.' });
+        if (cpu || mem) items.push({ title: 'resources (requests & limits)', snippet: `requests.cpu: "${cpu || 'none'}"\nlimits.memory: "${mem || 'none'}"`, why: 'Requests reserve CPU for scheduling (NodeResourcesFit); memory limits cap container RAM (OOMKilled if exceeded).' });
+        if (probe) items.push({ title: 'readinessProbe', snippet: `readinessProbe:\n  httpGet:\n    path: /\n    port: ${port}`, why: 'Keeps the Pod out of Service Endpoints until HTTP GET / returns 200 OK.' });
+        if (vol) items.push({ title: 'volumeMounts & volumes', snippet: `mountPath: /etc/config`, why: 'Mounts keys from a ConfigMap as files inside the container.' });
+        if (disk) items.push({ title: 'nodeSelector', snippet: `nodeSelector:\n  disktype: ${disk}`, why: `Restricts scheduling to nodes carrying disktype=${disk} (NodeAffinity).` });
+        if (tol) items.push({ title: 'tolerations', snippet: `tolerations:\n  - key: dedicated\n    effect: NoSchedule`, why: 'Permits scheduling onto tainted nodes (TaintToleration).' });
+      } else if (currentKind === 'Service') {
+        yaml = `apiVersion: v1\nkind: Service\nmetadata:\n  name: ${name}\n  namespace: ${ns}\nspec:\n  type: ${svcType}\n  selector:\n    app: ${name}\n  ports:\n    - port: ${svcPort}\n      targetPort: ${svcPort}`;
+        items.push(
+          { title: 'apiVersion & kind', snippet: 'apiVersion: v1\nkind: Service', why: 'Provides a stable virtual IP and DNS name in front of ephemeral Pods.' },
+          { title: 'spec.type', snippet: `type: ${svcType}`, why: svcType === 'ClusterIP' ? 'Internal cluster-only IP.' : svcType === 'NodePort' ? 'Exposes a static port (30000 to 32767) on every node.' : 'Provisions an external load balancer IP.' },
+          { title: 'spec.selector', snippet: `selector:\n  app: ${name}`, why: 'Routes traffic to Pods with matching labels via EndpointSlices.' },
+          { title: 'spec.ports', snippet: `port: ${svcPort}\ntargetPort: ${svcPort}`, why: `Forwards Service port ${svcPort} to container port ${svcPort}.` }
+        );
+      } else if (currentKind === 'Ingress') {
+        yaml = `apiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: ${name}\n  namespace: ${ns}\nspec:\n  rules:\n    - host: ${ingHost}\n      http:\n        paths:\n          - path: ${ingPath}\n            pathType: Prefix\n            backend:\n              service:\n                name: ${name}\n                port:\n                  number: 80`;
+        items.push(
+          { title: 'apiVersion & kind', snippet: 'apiVersion: networking.k8s.io/v1\nkind: Ingress', why: 'Defines HTTP/HTTPS routing rules handled by an Ingress Controller.' },
+          { title: 'rules.host & pathType', snippet: `host: ${ingHost}\npath: ${ingPath}\npathType: Prefix`, why: 'Matches incoming HTTP Host headers and URL prefixes.' },
+          { title: 'backend.service', snippet: `service:\n  name: ${name}\n  port:\n    number: 80`, why: 'Forwards matching requests to the target Kubernetes Service.' }
+        );
+      } else if (currentKind === 'ConfigMap' || currentKind === 'Secret') {
+        const field = currentKind === 'Secret' ? 'stringData' : 'data';
+        yaml = `apiVersion: v1\nkind: ${currentKind}\nmetadata:\n  name: ${name}\n  namespace: ${ns}\n${currentKind === 'Secret' ? 'type: Opaque\n' : ''}${field}:\n  ${cmKey}: "${cmVal}"`;
+        items.push(
+          { title: 'apiVersion & kind', snippet: `apiVersion: v1\nkind: ${currentKind}`, why: currentKind === 'Secret' ? 'Stores sensitive credentials (remember: base64 is encoding, not encryption).' : 'Stores non-sensitive configuration separately from container images.' },
+          { title: field, snippet: `${field}:\n  ${cmKey}: "${cmVal}"`, why: currentKind === 'Secret' ? 'stringData lets you write plain text in YAML; Kubernetes base64-encodes it on save.' : 'Key-value pairs mounted into Pods as env vars or files.' }
+        );
+      } else if (currentKind === 'PersistentVolumeClaim') {
+        yaml = `apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: ${name}\n  namespace: ${ns}\nspec:\n  accessModes:\n    - ${pvcMode}\n  resources:\n    requests:\n      storage: ${pvcSize}`;
+        items.push(
+          { title: 'accessModes', snippet: `accessModes:\n  - ${pvcMode}`, why: 'Defines whether one node (ReadWriteOnce) or many nodes (ReadWriteMany) can mount the volume.' },
+          { title: 'resources.requests.storage', snippet: `storage: ${pvcSize}`, why: 'Requests a PersistentVolume of at least this size from the StorageClass provisioner.' }
+        );
+      } else if (currentKind === 'Namespace') {
+        yaml = `apiVersion: v1\nkind: Namespace\nmetadata:\n  name: ${name}\n  labels:\n    env: ${nsLabel}`;
+        items.push(
+          { title: 'kind: Namespace', snippet: 'apiVersion: v1\nkind: Namespace', why: 'Creates an isolated virtual scope for names, RBAC, and ResourceQuotas.' },
+          { title: 'metadata.labels', snippet: `labels:\n  env: ${nsLabel}`, why: 'Labels namespaces so NetworkPolicies or custom controllers can select them.' }
+        );
+      }
+
+      if (fileEl) fileEl.textContent = `${currentKind.toLowerCase()}.yaml`;
+      if (codeEl) codeEl.textContent = yaml.trimEnd();
+      if (copyBtn) copyBtn.dataset.copy = yaml.trimEnd();
+      if (explainEl) {
+        explainEl.innerHTML = items.map((it, idx) => `
+          <div class="yaml-exp-row">
+            <div class="yaml-exp-info">
+              <h3><span class="yaml-exp-idx">${String(idx + 1).padStart(2, '0')}</span> ${escHtml(it.title)}</h3>
+              <p class="yaml-exp-why">${escHtml(it.why)}</p>
+            </div>
+            <pre class="yaml-exp-snip"><code>${escHtml(it.snippet)}</code></pre>
+          </div>`).join('');
+      }
+    };
+
+    kindTabs.forEach((tab) => {
+      tab.addEventListener('click', () => {
+        currentKind = tab.dataset.yk;
+        kindTabs.forEach((t) => t.setAttribute('aria-selected', String(t === tab)));
+        syncVisibility();
+        renderYaml();
+      });
+    });
+    yamlBuilder.querySelectorAll('input, select').forEach((inp) => {
+      inp.addEventListener('input', renderYaml);
+      inp.addEventListener('change', renderYaml);
+    });
+    syncVisibility();
+    renderYaml();
   }
 
   /* troubleshooting symptom chips */

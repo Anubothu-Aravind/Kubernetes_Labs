@@ -1,4 +1,4 @@
-# Lab 5: Build a Custom Resource Definition (CRD) & Operator with Kubebuilder
+# Lab 5: Build a Website CRD & Operator
 
 ## Why CRDs & Operators Matter
 
@@ -43,11 +43,15 @@ kubectl get nodes -o wide
 
 ---
 
-#### Step 3: Initialize the `website-operator` Kubebuilder Project
-- **Why and what we are doing:** Writing CRD YAML, RBAC rules, deepcopy boilerplate, and manager wiring by hand is error-prone. Using `kubebuilder` (`cliVersion: 4.16.0`), I initialized `website-operator` under domain `klu.edu`.
+#### Step 3: Initialize or Open the `website-operator` Project
+- **Why and what we are doing:** Writing CRD YAML, RBAC rules, deepcopy boilerplate, and manager wiring by hand is error-prone. If you are running the existing repository code, skip `kubebuilder init` and `cd` directly into `Lab_5/InLab/website-operator`. If you are building from scratch in a new folder, initialize it with `kubebuilder init` (`cliVersion: 4.16.0`) under domain `klu.edu`.
 ```bash
-mkdir -p Lab_5/InLab/website-operator && cd Lab_5/InLab/website-operator
-kubebuilder init --domain klu.edu --repo example.com/website-operator
+# Option A: Use the existing repo project
+cd Lab_5/InLab/website-operator
+
+# Option B: Build from scratch in a fresh folder
+# mkdir website-operator && cd website-operator
+# kubebuilder init --domain klu.edu --repo example.com/website-operator
 ```
 *Command breakdown:*
 - `--domain klu.edu` — sets the API group suffix so our resource becomes `web.klu.edu/v1alpha1`.
@@ -148,7 +152,7 @@ make run
 ---
 
 #### Step 12: Trigger & Observe `Reconcile()` Logs
-- **Why and what we are doing:** With the manager running, creating or updating a `Website` object immediately triggered `WebsiteReconciler.Reconcile`, printing `"Reconciling Website"` with `"name"` and `"namespace"` in the controller logs.
+- **Why and what we are doing:** Keeping `make run` active in Terminal 1, I used Terminal 2 to edit `spec.message` in `website-valid.yaml` (re-applying an unchanged file won't trigger a new update) and re-applied it. `WebsiteReconciler.Reconcile` immediately printed `"Reconciling Website"` with `"name"` and `"namespace"`. Note that this starter `Reconcile()` only logs—`replicas: 2` does not create Pods yet.
 ```bash
 kubectl apply -f website-valid.yaml
 ```
@@ -166,8 +170,20 @@ kubectl apply -f website-valid.yaml
 
 ---
 
+### Cleanup
+
+Delete the sample resource, stop `make run` with `Ctrl+C`, and uninstall the CRD when finished:
+```bash
+kubectl delete website home --ignore-not-found
+make uninstall
+```
+
+---
+
 ## PostLab
 
-### Status: Pending / To Be Assigned
-- **Directory Status:** The `PostLab/` directory is currently empty.
-- **Pending Tasks:** Post-lab exercises and verification outputs will be added to `PostLab/` upon completion.
+### Exercise 1: Add an Optional `URL` Field to `WebsiteSpec`
+- **Task:** Add an optional `URL` string field (with `+optional` and a validation marker) to `WebsiteSpec` in `api/v1alpha1/website_types.go`, regenerate the CRD with `make manifests generate`, reinstall it (`make install`), and verify with `kubectl explain website.spec`.
+
+### Exercise 2: Update `WebsiteStatus.Conditions` in `Reconcile()`
+- **Task:** Update `WebsiteReconciler.Reconcile()` in `internal/controller/website_controller.go` to fetch the `Website` object and write a `Ready` condition to `status.conditions` using `r.Status().Update(...)`, then verify with `kubectl get website home -o yaml`.

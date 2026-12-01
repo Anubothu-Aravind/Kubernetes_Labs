@@ -39,6 +39,7 @@ function main() {
   writePage('index.html', renderHome(labs));
   writePage('install.html', renderInstall(labs));
   writePage('commands.html', renderCommands());
+  writePage('yaml.html', renderYamlGuide());
   writePage('troubleshooting.html', renderTroubleshooting());
   writePage('roadmap.html', renderRoadmap(labs));
   writePage('404.html', render404());
@@ -210,7 +211,10 @@ function renderMarkdown(md, labDir) {
 
   let html = marked.parse(md);
   html = html
-    .replace(/<p>((?:\s*<figure class="shot">[\s\S]*?<\/figure>\s*)+)<\/p>/g, '<div class="shots">$1</div>')
+    .replace(/<p>((?:\s*<figure class="shot">[\s\S]*?<\/figure>\s*)+)<\/p>/g, (_, inner) => {
+      const nShots = (inner.match(/<figure class="shot">/g) || []).length;
+      return `<details class="shots-box"><summary>Expected output (${nShots} ${nShots === 1 ? 'screenshot' : 'screenshots'})</summary><div class="shots">${inner}</div></details>`;
+    })
     .replace(/<ul>\s*<li><strong>Why and what we are doing:<\/strong>([\s\S]*?)<\/li>\s*<\/ul>/g, '<p class="why">$1</p>')
     .replace(/<p><em>Observation(?: &amp; Design Finding)?:<\/em>/g, '<p class="finding">')
     .replace(/<p><em>([^<]*(?:Output|File content)[^<]*)<\/em><\/p>/gi, (_, t) => `<p class="out-label">${t.replace(/:\s*$/, '').toLowerCase().replace(/^./, (c) => c.toUpperCase())}</p>`);
@@ -353,13 +357,14 @@ function sideGroups(labs) {
     { title: 'Basics', items: ['cluster', 'deploy', 'scale', 'expose', 'config', 'inspect', 'ns', 'clean'].map((id) => item(`learn-${id}`, lessonHref(id), lessonCat(id).label)) },
     { title: 'Going further', items: ['helm', 'trace', 'go'].map((id) => item(`learn-${id}`, lessonHref(id), lessonCat(id).label)) },
     { title: 'Chapters (Labs)', items: [item('labs', 'roadmap.html', 'All chapters'), ...labs.map((l) => item(`lab-${l.n}`, `labs/lab-${l.n}.html`, `Chapter ${l.n}`))] },
-    { title: 'Reference', items: [item('commands', 'commands.html', 'All commands'), item('stuck', 'troubleshooting.html', 'Fixes for common errors')] },
+    { title: 'Reference', items: [item('commands', 'commands.html', 'All commands'), item('yaml', 'yaml.html', 'YAML guide & exercises'), item('stuck', 'troubleshooting.html', 'Fixes for common errors')] },
   ];
 }
 
 const TOP = [
   { key: 'learn', href: 'learn/setup.html', label: 'Tutorial' },
   { key: 'commands', href: 'commands.html', label: 'Commands' },
+  { key: 'yaml', href: 'yaml.html', label: 'YAML' },
   { key: 'install', href: 'install.html', label: 'Install' },
   { key: 'labs', href: 'roadmap.html', label: 'Labs' },
   { key: 'stuck', href: 'troubleshooting.html', label: 'Fixes' },
@@ -405,6 +410,7 @@ function layout({ title, description, active = '', body, depth = 0, side = true 
   <div class="topbar-inner">
     <a class="mark" href="${root}index.html" aria-label="kubelabs home"><span class="mark-glyph" aria-hidden="true">k</span>kubelabs</a>
     <nav aria-label="Main"><ul class="top-links">${top}</ul></nav>
+    <a class="top-search-link" href="${root}commands.html">Search</a>
     <form class="top-search" action="${root}commands.html" role="search">
       <label class="visually-hidden" for="top-q">Search commands</label>
       <input id="top-q" name="q" type="search" placeholder="Search commands" autocomplete="off">
@@ -671,7 +677,7 @@ function renderHome(labs) {
         </div>
         <div class="v2-stats" aria-label="Platform contents">
           <span><strong>12</strong> lessons</span>
-          <span><strong>4</strong> lab chapters</span>
+          <span><strong>${labs.length}</strong> lab chapters</span>
           <span><strong>${commands.commands.length}</strong> commands</span>
         </div>
       </div>
@@ -698,7 +704,7 @@ function renderHome(labs) {
   <div class="container">
     <div class="v2-sec-head">
       <h2>Twelve lessons, three acts.</h2>
-      <p class="lead">Pick an act to inspect its commands, or start at 01 and work straight through.</p>
+      <p class="lead">Pick an act or start at 01.</p>
     </div>
     <div class="acts-studio" data-switch>
       <div class="acts-rail" role="tablist" aria-label="Learning acts">${actTabs}</div>
@@ -711,7 +717,7 @@ function renderHome(labs) {
   <div class="container">
     <div class="v2-sec-head">
       <h2>Your first deployment, live.</h2>
-      <p class="lead">Apply <code>web.yaml</code> and watch Deployment, ReplicaSet, Pods and Service wire together.</p>
+      <p class="lead">Apply <code>web.yaml</code> to see Deployment, ReplicaSet, Pods and Service connect.</p>
     </div>
     <div class="deploy-lab" data-deploy-sim>
       <div class="deploy-left">
@@ -753,14 +759,14 @@ function renderHome(labs) {
   <div class="container">
     <div class="v2-sec-head">
       <h2>Hands-on lab chapters.</h2>
-      <p class="lead">Four multi-step labs recorded from real kind clusters, source files and terminal logs.</p>
+      <p class="lead">${labs.length} labs from real clusters and logs.</p>
     </div>
     <div class="chap-grid">${chapterCells}</div>
-    <div class="res-strip" aria-label="Quick resources">
-      <a href="commands.html"><strong>Command reference</strong><span>Search all ${commands.commands.length} commands</span></a>
-      <a href="install.html"><strong>Install tools</strong><span>Docker, kind, kubectl, Go</span></a>
-      <a href="troubleshooting.html"><strong>Troubleshooting</strong><span>Fix Pending &amp; connection errors</span></a>
-      <a href="roadmap.html"><strong>Chapter roadmap</strong><span>Full lab sequence</span></a>
+    <div class="res-strip" aria-label="Quick shortcuts">
+      <a href="troubleshooting.html"><strong>Pod Pending</strong><span>Check scheduler &amp; events</span></a>
+      <a href="learn/expose.html"><strong>App won’t open</strong><span>Services &amp; port-forward</span></a>
+      <a href="learn/inspect.html"><strong>See logs</strong><span>Describe &amp; container stdout</span></a>
+      <a href="learn/clean.html"><strong>Clean up</strong><span>Warning: deletes cluster resources</span></a>
     </div>
   </div>
 </section>
@@ -837,11 +843,13 @@ function renderLesson(id) {
   const c = lessonCat(id);
   const items = commands.commands.filter((x) => x.cat === id);
   const recipes = (c.recipes || []).map((rid) => commands.recipes.find((r) => r.id === rid)).filter(Boolean);
+  const inShortHtml = c.inShort ? `<div class="note-box in-short"><p><strong>In short</strong>${c.time ? ` <span class="muted">(${esc(c.time)})</span>` : ''}</p><ul>${c.inShort.map((b) => `<li>${inlineCode(b)}</li>`).join('')}</ul></div>` : '';
   const body = `
 <article class="lesson-page">
-  <h1>${esc(c.label)}</h1>
+  <div class="lesson-head"><h1>${esc(c.label)}</h1>${c.advanced ? '<span class="badge-adv">Advanced</span>' : ''}</div>
   ${pager(`learn-${id}`, '../')}
   <p class="lead">${inlineCode(c.intro)}</p>
+  ${inShortHtml}
   ${lessonStory(c.story)}
   ${lessonLab(id)}
   ${shellSwitch()}
@@ -979,7 +987,7 @@ function labSimulator(n) {
   }
   if (n === 3) {
     return `<section class="sim-box" data-sim="lab3" aria-label="Interactive controller reconcile simulator">
-      <div class="sim-head"><strong>Interactive Controller Loop</strong><span class="sim-state" data-sim-status>Watching namespaces...</span></div>
+      <div class="sim-head"><strong>Interactive Controller Loop</strong><span class="sim-state" data-sim-status>Watching namespaces…</span></div>
       <div class="sim-controls">
         <button class="key key--primary" type="button" data-sim-act="label">Label team-a</button>
         <button class="key" type="button" data-sim-act="delete">Delete welcome</button>
@@ -1048,8 +1056,10 @@ function renderLabPage(lab, labs) {
   <h1>Chapter ${lab.n}: ${inlineCode(lab.title)}</h1>
   ${s ? `<p class="lead">${esc(s.topic)}.</p>` : ''}
   <dl class="facts">
-    ${s ? `<div><dt>You will</dt><dd>${esc(s.outcome)}</dd></div>` : ''}
-    ${s ? `<div><dt>Needs</dt><dd>${labTools(lab, '../')}</dd></div>` : ''}
+    ${s ? `<div><dt>Goal</dt><dd>${esc(s.topic)}</dd></div>` : ''}
+    ${s ? `<div><dt>Expected result</dt><dd>${esc(s.outcome)}</dd></div>` : ''}
+    ${s && s.estTime ? `<div><dt>Estimated time</dt><dd>${esc(s.estTime)}</dd></div>` : ''}
+    ${s ? `<div><dt>Prerequisites</dt><dd>${s.prereq ? esc(s.prereq) : labTools(lab, '../')}</dd></div>` : ''}
     <div><dt>Steps</dt><dd>${lab.steps.length} with commands</dd></div>
   </dl>
   ${s && s.story ? `<div class="story-box"><p>${inlineCode(s.story)}</p></div>` : ''}
@@ -1060,6 +1070,7 @@ function renderLabPage(lab, labs) {
   <details class="toc-box"><summary>On this page</summary><ol class="toc">${tocHtml}</ol></details>
   ${lab.sourceFiles.length && repo.url ? `<p class="sources"><strong>Source files:</strong> ${lab.sourceFiles.map((f) => `<a href="${githubLink(f)}" rel="noopener"><code>${esc(f.replace(`${lab.dir}/`, ''))}</code></a>`).join(' ')}</p>` : ''}
   <div class="prose">${html}</div>
+  ${s && s.takeaways ? `<section class="note-box takeaways" aria-label="Key takeaways"><strong>Three takeaways</strong><ul>${s.takeaways.map((t) => `<li>${inlineCode(t)}</li>`).join('')}</ul></section>` : ''}
   <p class="back-top"><a class="key" href="#main">Back to top</a></p>
   <nav class="pager" aria-label="Other chapters">
     ${prev ? `<a class="key" href="lab-${prev.n}.html"><span>Previous</span>Chapter ${prev.n}</a>` : `<a class="key" href="../roadmap.html"><span>Back to</span>All chapters</a>`}
@@ -1071,23 +1082,26 @@ function renderLabPage(lab, labs) {
 
 function renderInstall(labs) {
   const osTabs = install.os.map((o, i) => `<button type="button" role="tab" data-os="${o.id}" aria-selected="${i === 0}">${esc(o.label)}</button>`).join('');
-  const tools = install.tools.map((t) => {
+  const renderTool = (t) => {
     const used = labs.filter((l) => l.session && l.session.tools.includes(t.id)).map((l) => l.n);
-    const range = used.length ? `Used in lab ${used.join(', ')}.` : 'For operators, charts and multi-cluster work.';
+    const range = used.length ? `Used in lab ${used.join(', ')}.` : 'For charts and multi-cluster work.';
     return `<section class="tool" id="tool-${t.id}">
-      <h2>${esc(t.name)}</h2>
+      <h3>${esc(t.name)}</h3>
       <p>${inlineCode(t.what)} <span class="muted">${range}</span></p>
       ${install.os.map((o) => `<div class="os-pane" data-os="${o.id}">${(t.steps[o.id] || []).map((st) => `${st.title ? `<p class="step-title">${esc(st.title.replace(/^\d+\.\s*/, ''))}</p>` : ''}<figure class="example"><figcaption>${esc(o.label)}</figcaption>${codeBlock(st.code, o.shell)}</figure>${st.note ? `<p class="note">${inlineCode(st.note)}</p>` : ''}`).join('')}</div>`).join('')}
       <p class="verify"><strong>Check it worked:</strong> <code>${esc(t.verify)}</code></p>
     </section>`;
-  }).join('');
+  };
+  const byIds = (ids) => ids.map((id) => install.tools.find((t) => t.id === id)).filter(Boolean).map(renderTool).join('');
   const body = `<article class="lesson-page">
   <h1>Install the tools</h1>
   ${pager('install', '')}
   <p class="lead">Pick your system once; every block below follows it. Docker, kind and kubectl are all you need to start.</p>
   <div class="os-bar"><div class="tray os-tabs" role="tablist" aria-label="Operating system">${osTabs}</div>
   ${install.os.map((o) => `<p class="os-hint" data-os="${o.id}">${inlineCode(o.hint)}</p>`).join('')}</div>
-  ${tools}
+  <section class="install-group"><h2>Core (Labs 1 to 2)</h2>${byIds(['docker', 'kind', 'kubectl'])}</section>
+  <section class="install-group"><h2>Go &amp; Operators (Labs 3 to 5)</h2>${byIds(['go', 'kubebuilder'])}</section>
+  <details class="toc-box install-adv"><summary>Advanced tools (Helm, Cluster API, Node)</summary><div class="install-adv-body">${byIds(['helm', 'clusterctl', 'node'])}</div></details>
   <section class="tool" id="check">
     <h2>All three answer?</h2>
     <p>Check off each tool as you verify it, then jump into Chapter 1.</p>
@@ -1145,6 +1159,152 @@ function renderCommands() {
   </section>
 </article>`;
   return layout({ title: 'All commands', description: 'Every Kubernetes command in the tutorial, for macOS, Windows and Linux, searchable in one table.', active: 'commands', body });
+}
+
+function renderYamlGuide() {
+  const body = `<article class="lesson-page lesson-page--wide yaml-studio-page">
+  ${pageHead('Kubernetes YAML Configurator', 'Configure a Kubernetes manifest on the left, copy the live YAML on the right, and see what every parameter does.')}
+
+  <section class="yaml-builder" data-yaml-builder aria-label="Interactive Kubernetes YAML configurator">
+    <div class="yaml-controls-pane">
+      <div class="yaml-pane-head">
+        <h2>Configure resource</h2>
+        <div class="chips" role="tablist" aria-label="Resource kind">
+          <button type="button" class="chip" role="tab" data-yk="Deployment" aria-selected="true">Deployment</button>
+          <button type="button" class="chip" role="tab" data-yk="StatefulSet" aria-selected="false">StatefulSet</button>
+          <button type="button" class="chip" role="tab" data-yk="DaemonSet" aria-selected="false">DaemonSet</button>
+          <button type="button" class="chip" role="tab" data-yk="Pod" aria-selected="false">Pod</button>
+          <button type="button" class="chip" role="tab" data-yk="Job" aria-selected="false">Job</button>
+          <button type="button" class="chip" role="tab" data-yk="CronJob" aria-selected="false">CronJob</button>
+          <button type="button" class="chip" role="tab" data-yk="Service" aria-selected="false">Service</button>
+          <button type="button" class="chip" role="tab" data-yk="Ingress" aria-selected="false">Ingress</button>
+          <button type="button" class="chip" role="tab" data-yk="ConfigMap" aria-selected="false">ConfigMap</button>
+          <button type="button" class="chip" role="tab" data-yk="Secret" aria-selected="false">Secret</button>
+          <button type="button" class="chip" role="tab" data-yk="PersistentVolumeClaim" aria-selected="false">PVC</button>
+          <button type="button" class="chip" role="tab" data-yk="Namespace" aria-selected="false">Namespace</button>
+        </div>
+      </div>
+
+      <div class="yaml-form">
+        <div class="yaml-field-row">
+          <label class="yaml-field"><span>metadata.name</span><input type="text" data-yf="name" value="web" autocomplete="off"></label>
+          <label class="yaml-field" data-yg="namespaced"><span>metadata.namespace</span><input type="text" data-yf="namespace" value="default" autocomplete="off"></label>
+        </div>
+
+        <div class="yaml-field-row" data-yg="workload">
+          <label class="yaml-field"><span>metadata.labels (app)</span><input type="text" data-yf="app" value="web" autocomplete="off"></label>
+          <label class="yaml-field" data-yg="replicas-only"><span>spec.replicas</span><input type="number" data-yf="replicas" value="3" min="1" max="20"></label>
+        </div>
+
+        <div class="yaml-field-row" data-yg="workload">
+          <label class="yaml-field"><span>container.image</span><input type="text" data-yf="image" value="nginx:1.27" autocomplete="off"></label>
+          <label class="yaml-field"><span>ports.containerPort</span><input type="number" data-yf="port" value="80" min="1" max="65535"></label>
+        </div>
+
+        <div class="yaml-field-row" data-yg="workload">
+          <label class="yaml-field"><span>env (KEY=VALUE, optional)</span><input type="text" data-yf="env" placeholder="APP_ENV=prod" autocomplete="off"></label>
+          <label class="yaml-field"><span>command (optional)</span><input type="text" data-yf="cmd" placeholder="sleep 3600" autocomplete="off"></label>
+        </div>
+
+        <div class="yaml-field-row" data-yg="workload">
+          <label class="yaml-field"><span>resources.requests.cpu</span>
+            <select data-yf="cpu">
+              <option value="100m" selected>100m (0.1 vCPU)</option>
+              <option value="250m">250m (0.25 vCPU)</option>
+              <option value="500m">500m (0.5 vCPU)</option>
+              <option value="">Omit</option>
+            </select>
+          </label>
+          <label class="yaml-field"><span>resources.limits.memory</span>
+            <select data-yf="mem">
+              <option value="128Mi" selected>128Mi</option>
+              <option value="256Mi">256Mi</option>
+              <option value="512Mi">512Mi</option>
+              <option value="">Omit</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="yaml-field-row" data-yg="workload">
+          <label class="yaml-field"><span>nodeSelector (disktype)</span>
+            <select data-yf="disktype">
+              <option value="" selected>None</option>
+              <option value="ssd">ssd</option>
+              <option value="nvme">nvme</option>
+            </select>
+          </label>
+          <label class="yaml-field" data-yg="cron-only" hidden><span>spec.schedule</span><input type="text" data-yf="schedule" value="*/5 * * * *" autocomplete="off"></label>
+          <label class="yaml-field" data-yg="job-only" hidden><span>spec.backoffLimit</span><input type="number" data-yf="backoff" value="3" min="0" max="10"></label>
+        </div>
+
+        <div class="yaml-toggles" data-yg="workload">
+          <label class="yaml-check"><input type="checkbox" data-yf="toleration"> Add taint toleration (<code>NoSchedule</code>)</label>
+          <label class="yaml-check"><input type="checkbox" data-yf="probe"> Add readinessProbe (HTTP <code>/</code>)</label>
+          <label class="yaml-check"><input type="checkbox" data-yf="vol"> Mount ConfigMap volume (<code>/etc/config</code>)</label>
+        </div>
+
+        <div class="yaml-field-row" data-yg="service-only" hidden>
+          <label class="yaml-field"><span>spec.type</span>
+            <select data-yf="svcType">
+              <option value="ClusterIP" selected>ClusterIP (internal)</option>
+              <option value="NodePort">NodePort (node port)</option>
+              <option value="LoadBalancer">LoadBalancer (external)</option>
+            </select>
+          </label>
+          <label class="yaml-field"><span>spec.ports[0].port → targetPort</span><input type="number" data-yf="svcPort" value="80" min="1" max="65535"></label>
+        </div>
+
+        <div class="yaml-field-row" data-yg="ingress-only" hidden>
+          <label class="yaml-field"><span>rules[0].host</span><input type="text" data-yf="ingHost" value="app.example.com" autocomplete="off"></label>
+          <label class="yaml-field"><span>paths[0].path → backend service</span><input type="text" data-yf="ingPath" value="/" autocomplete="off"></label>
+        </div>
+
+        <div class="yaml-field-row" data-yg="kv-only" hidden>
+          <label class="yaml-field"><span>key</span><input type="text" data-yf="cmKey" value="APP_ENV" autocomplete="off"></label>
+          <label class="yaml-field"><span>value</span><input type="text" data-yf="cmVal" value="production" autocomplete="off"></label>
+        </div>
+
+        <div class="yaml-field-row" data-yg="pvc-only" hidden>
+          <label class="yaml-field"><span>resources.requests.storage</span><input type="text" data-yf="pvcSize" value="5Gi" autocomplete="off"></label>
+          <label class="yaml-field"><span>accessModes[0]</span>
+            <select data-yf="pvcMode">
+              <option value="ReadWriteOnce" selected>ReadWriteOnce</option>
+              <option value="ReadOnlyMany">ReadOnlyMany</option>
+              <option value="ReadWriteMany">ReadWriteMany</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="yaml-field-row" data-yg="ns-only" hidden>
+          <label class="yaml-field"><span>metadata.labels (env)</span><input type="text" data-yf="nsLabel" value="production" autocomplete="off"></label>
+        </div>
+      </div>
+    </div>
+
+    <div class="yaml-output-pane">
+      <div class="well code">
+        <div class="well-head">
+          <span data-yaml-filename>deployment.yaml</span>
+          ${copyButton(null)}
+        </div>
+        <pre><code data-yaml-code></code></pre>
+      </div>
+    </div>
+  </section>
+
+  <section class="yaml-ref" aria-label="Parameter reference">
+    <h2>Every field, explained</h2>
+    <p class="lead">Each active block from the manifest above, showing its exact YAML snippet, why Kubernetes needs it, and what breaks if it is wrong.</p>
+    <div class="yaml-explain-list" data-yaml-explain></div>
+  </section>
+</article>`;
+
+  return layout({
+    title: 'Kubernetes YAML Configurator',
+    description: 'Configure Kubernetes YAML manifests interactively and understand what every parameter does.',
+    active: 'yaml',
+    body,
+  });
 }
 
 function renderTroubleshooting() {

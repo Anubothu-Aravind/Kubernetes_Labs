@@ -1,6 +1,16 @@
-# Lab 4: Read the Scheduler and Find Why Pods Stay Pending
+# Lab 4: Debug Pending Scheduler Pods
 
 ## InLab
+
+### Quick Reference: `FailedScheduling` → Plugin → How to Fix
+
+| Rejection Message | Scheduler Plugin | Source File | How to Fix |
+| :--- | :--- | :--- | :--- |
+| `Insufficient cpu` | `NodeResourcesFit` | `pkg/scheduler/framework/plugins/noderesources/fit.go` | Lower Pod `resources.requests.cpu` or add nodes. |
+| `had untolerated taint(s)` | `TaintToleration` | `pkg/scheduler/framework/plugins/tainttoleration/taint_toleration.go` | Add a matching `toleration` or remove the node taint. |
+| `didn't match Pod's node affinity/selector` | `NodeAffinity` | `pkg/scheduler/framework/plugins/nodeaffinity/node_affinity.go` | Label a node (`kubectl label node ...`) or fix `nodeSelector`. |
+| `didn't have free ports for the requested pod ports` | `NodePorts` | `pkg/scheduler/framework/plugins/nodeports/node_ports.go` | Remove `hostPort` or reduce replicas to match available nodes. |
+| `node(s) were unschedulable` | `NodeUnschedulable` | `pkg/scheduler/framework/plugins/nodeunschedulable/node_unschedulable.go` | Run `kubectl uncordon <node>`. |
 
 ### Question 1: Inspect `kube-scheduler` source code (`v1.37.0`), list default filter and score plugins with weights, and trace the scheduling cycle.
 
@@ -121,7 +131,7 @@ kubectl get pods -l app=spread -o wide
 ![08a_spread_before_toleration](ScreenShots/InLab/08a_spread_before_toleration.png)
 
 #### Step 5: Experiment C (Part 2) – Add Toleration and Verify Pod Distribution
-- **Why and what we are doing:** Then I gave the Deployment a matching toleration (`exam=running:NoSchedule`) in `spread-tol.yaml` and applied it. Once the new Pods had a "pass" to ignore the taint, the scheduler balanced them evenly: 2 on `klu-worker` and 2 on `klu-worker2`.
+- **Why and what we are doing:** Then I gave the Deployment a matching toleration (`exam=running:NoSchedule`) in `spread-tol.yaml` and applied it. Once the new Pods had a "pass" to ignore the taint, `klu-worker` became eligible again (in this run they split 2 on `klu-worker` and 2 on `klu-worker2`, though a toleration allows scheduling rather than guaranteeing an even split).
 ```yaml
 apiVersion: apps/v1
 kind: Deployment
@@ -186,7 +196,7 @@ kubectl get pods -l app=hostport -o wide
 #### Step 7: Experiment D (Part 2) – Inspect HostPort Event and Plugin Source
 - **Why and what we are doing:** Describing the stuck 3rd Pod showed `2 node(s) didn't have free ports for the requested pod ports`, which matched `ErrReason` in `node_ports.go` word for word.
 ```bash
-kubectl describe pod hostport-7685945bf-k6dsv
+kubectl describe pod <pod-name>
 grep -n -C 2 'free ports' ~/k8s-src/pkg/scheduler/framework/plugins/nodeports/node_ports.go
 ```
 ![09b_hostport_event](ScreenShots/InLab/09b_hostport_event.png)
@@ -226,10 +236,13 @@ kubectl get nodes
 | **D** | `didn't have free ports for the requested pod ports` | `NodePorts` | `pkg/scheduler/framework/plugins/nodeports/node_ports.go` |
 | **E** | `node(s) were unschedulable` | `NodeUnschedulable` | `pkg/scheduler/framework/plugins/nodeunschedulable/node_unschedulable.go` |
 
----
+### Cleanup
 
-## PostLab
-
-### Status: Pending / To Be Assigned
-- **Directory Status:** The `PostLab/` directory is currently empty.
-- **Pending Tasks:** Post-lab exercises and verification outputs will be added to `PostLab/` upon completion.
+Remove the test Pods, Deployments, node label, and any remaining test taints or cordons when you finish:
+```bash
+kubectl delete pod big needs-ssd closed --ignore-not-found
+kubectl delete deployment spread hostport --ignore-not-found
+kubectl label node klu-worker disktype-
+kubectl taint node klu-worker exam=running:NoSchedule- 2>/dev/null || true
+kubectl uncordon klu-worker klu-worker2 2>/dev/null || true
+```

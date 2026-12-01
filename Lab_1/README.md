@@ -1,4 +1,4 @@
-# Lab 1: Multi-Node Kubernetes Cluster Setup and Workload Management
+# Lab 1: Multi-Node Cluster & Self-Healing
 
 ## InLab
 
@@ -86,11 +86,12 @@ kubectl get pods
 ![07-nginx-scaling](ScreenShots/InLab/07-nginx-scaling.png)
 
 #### Step 4: Expose Service and Access in Browser
-- **Why and what we are doing:** To actually reach nginx from my browser, I exposed the Deployment as a Service and forwarded local port `8080` to port `80`.
+- **Why and what we are doing:** To actually reach nginx from my browser, I exposed the Deployment as a Service and forwarded local port `8080` to port `80`. Because `port-forward` blocks the terminal, press `Ctrl+C` (or open a second terminal) before running the cleanup commands in Step 5.
 ```powershell
 kubectl expose deployment web --port=80
 kubectl port-forward service/web 8080:80
 ```
+*Tip:* Delete a Pod and the Deployment brings it back. Delete the Deployment and it stays gone.
 ![08-nginx-browser](ScreenShots/InLab/08-nginx-browser.png)
 ![08-nginx-browser(terminal)](ScreenShots/InLab/08-nginx-browser(terminal).png)
 
@@ -107,8 +108,9 @@ kubectl delete deployment web
 ## PostLab
 
 ### Question 1: Deploy httpd with 4 replicas on a 4-node cluster.
-- **Why and what we are doing:** For the post-lab, I bumped the cluster up to 4 nodes (`kind-4node.yaml`: 1 control-plane, 3 workers) and deployed 4 replicas of Apache (`httpd`) to see how they spread out.
+- **Why and what we are doing:** For the post-lab, I bumped the cluster up to 4 nodes (`kind-4node.yaml`: 1 control-plane, 3 workers) and deployed 4 replicas of Apache (`httpd`) to see how they spread out. Because both `kind-3node.yaml` and `kind-4node.yaml` name the cluster `klu`, delete the 3-node cluster first so `kind create cluster` does not fail.
 ```powershell
+kind delete cluster --name klu
 kind create cluster --config kind-4node.yaml
 kubectl create deployment httpd-app --image=httpd --replicas=4
 kubectl get pods -o wide
@@ -128,7 +130,7 @@ kubectl get nodes
 ![PL-02A-worker-failure](ScreenShots/PostLab/PL-02A-worker-failure.png)
 
 #### Sub Question 2B: Pod Status Behavior
-- **Why and what we are doing:** I kept `kubectl get pods -o wide -w` running to see how long Kubernetes waits before evicting the Pods from the dead node and rescheduling them onto healthy workers.
+- **Why and what we are doing:** I kept `kubectl get pods -o wide -w` running to see how long Kubernetes waits before evicting the Pods from the dead node and rescheduling them onto healthy workers. Note that Pod eviction usually takes about **5 minutes** after the node is marked `NotReady`, so wait before assuming self-healing is broken.
 ```powershell
 kubectl get pods -o wide -w
 ```

@@ -9,7 +9,7 @@ Our controller has three moving parts:
 - **Work Queue (The To-Do List):** Holds just the names of namespaces that need checking, deduplicating repeats and backing off if something fails.
 - **Reconcile Loop (The Hands):** Checks one namespace at a time and fixes any mismatch between what we want and what's actually in the cluster.
 
-### The Rule We're Teaching Kubernetes
+### The Rule We’re Teaching Kubernetes
 I wanted every Namespace carrying the label `klu.edu/managed=true` (I used `klu.edu` for my university—you can use your own domain or prefix like `myapp.io/managed=true`) to automatically get a ConfigMap named `welcome`:
 ```yaml
 data:
@@ -34,13 +34,9 @@ kubectl get nodes
 ---
 
 #### Step 2: Go Project Initialization & Dependency Resolution
-- **Why and what we are doing:** I moved into `Lab_3/InLab`, initialized a Go module called `welcome-controller`, and pulled down `client-go`, `api`, and `apimachinery` (`v0.37.1`), then ran `go mod tidy` so `go.mod` matched what `main.go` imports.
+- **Why and what we are doing:** From the repository root, I moved into `Lab_3/InLab` (where `go.mod` already exists) and ran `go mod tidy` to download `client-go`, `api`, and `apimachinery` (`v0.37.1`) so dependencies matched what `main.go` imports.
 ```bash
-cd Labs/Lab_3/InLab
-go mod init welcome-controller
-go get k8s.io/client-go@v0.37.1
-go get k8s.io/api@v0.37.1
-go get k8s.io/apimachinery@v0.37.1
+cd Lab_3/InLab
 go mod tidy
 ```
 ![02_go_project_setup](ScreenShots/InLab/02_go_project_setup.png)
@@ -48,7 +44,7 @@ go mod tidy
 ---
 
 #### Step 3: Controller Startup & Informer Cache Synchronization
-- **Why and what we are doing:** When I ran `go run .`, the controller loaded `~/.kube/config` (just like `kubectl`), synced its local Namespace and ConfigMap caches, and printed `welcome-controller started; waiting for work...`.
+- **Why and what we are doing:** When I ran `go run .`, the controller loaded `~/.kube/config` (just like `kubectl`), synced its local Namespace and ConfigMap caches, and printed `welcome-controller started; waiting for work…`.
 ```bash
 go run .
 ```
@@ -81,7 +77,7 @@ kubectl get configmap welcome -n team-a -o yaml
 ```yaml
 apiVersion: v1
 data:
-  message: Welcome to team-a - managed by KLU controller
+  message: Welcome to team-a - managed by KLU controller by 2601050069
 kind: ConfigMap
 metadata:
   name: welcome
@@ -191,8 +187,9 @@ The controller is implemented in [`InLab/main.go`](InLab/main.go). Key architect
 ### Question 1: Create your own ConfigMap with student identification metadata.
 
 #### Step 1: Controller Modification & Startup
-- **Why and what we are doing:** Launch the modified controller from [`PostLab/Task_1/main.go`](PostLab/Task_1/main.go) configured with custom ConfigMap name `student-2601050069` and student metadata payload.
+- **Why and what we are doing:** Stop (`Ctrl+C`) the InLab controller first, switch to `Lab_3/PostLab`, and launch the modified controller from [`PostLab/Task_1/main.go`](PostLab/Task_1/main.go) configured with custom ConfigMap name `student-2601050069` and student metadata payload.
 ```bash
+cd ../PostLab
 cp Task_1/main.go main.go
 gofmt -w main.go
 go run .
@@ -221,9 +218,9 @@ kubectl get namespace task1 --show-labels
 ### Question 2: Implement department-based namespace filtering (`klu.edu/dept=cse`).
 
 #### Step 1: Launch Department-Filtered Controller
-- **Why and what we are doing:** Run the controller configured with `managedLabel = "klu.edu/dept"` and department check `ns.Labels[managedLabel] != "cse"` from [`PostLab/Task_2/main.go`](PostLab/Task_2/main.go).
+- **Why and what we are doing:** Stop (`Ctrl+C`) the Task 1 controller first, then run the department-filtered controller configured with `managedLabel = "klu.edu/dept"` and `ns.Labels[managedLabel] != "cse"` from [`PostLab/Task_2/main.go`](PostLab/Task_2/main.go).
 ```bash
-cd Task_2
+cd ../Task_2
 go run .
 ```
 ![01_task2_controller_started](ScreenShots/PostLab/01_task2_controller_started.png)
@@ -245,8 +242,9 @@ kubectl get configmaps -n ece-lab
 ### Question 3: Implement automated cleanup and garbage collection upon label removal.
 
 #### Step 1: Controller Startup & Automatic State Correction
-- **Why and what we are doing:** Start the cleanup-enabled controller from [`PostLab/Task_3/main.go`](PostLab/Task_3/main.go). During startup cache sync, the controller reconciles existing namespaces and actively deletes orphan ConfigMaps from namespaces that do not match `klu.edu/dept=cse`.
+- **Why and what we are doing:** Stop (`Ctrl+C`) the Task 2 controller, move into `Task_3`, and start the cleanup-enabled controller from [`PostLab/Task_3/main.go`](PostLab/Task_3/main.go). During startup cache sync, the controller reconciles existing namespaces and actively deletes orphan ConfigMaps from namespaces that do not match `klu.edu/dept=cse`.
 ```bash
+cd ../Task_3
 gofmt -w main.go
 go run .
 ```
@@ -276,3 +274,11 @@ kubectl label namespace cse-lab klu.edu/dept-
 # deleted ConfigMap student-2601050069 in namespace cse-lab
 ```
 ![05_controller_deletion_logs](ScreenShots/PostLab/05_controller_deletion_logs.png)
+
+---
+
+### Challenge: Restore an Edited ConfigMap
+
+The `InLab/main.go` controller only heals a **deleted** `welcome` ConfigMap (it uses `Create` and returns `nil` on `IsAlreadyExists`). If someone edits `data.message` in `welcome`, the controller leaves the drifted text alone.
+
+- **Your task:** Update `reconcile()` so that if `welcome` already exists with different `data["message"]`, the controller restores the expected message using `Update`, and watch `cmInformer`'s `UpdateFunc` trigger self-healing.

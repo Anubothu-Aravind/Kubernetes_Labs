@@ -1,4 +1,4 @@
-# Lab 2: Trace `kubectl create deployment` End to End
+# Lab 2: Trace a Deployment
 
 ## InLab
 
@@ -56,8 +56,9 @@ kubectl -n kube-system exec etcd-klu-control-plane -- etcdctl --endpoints=https:
 ![05-etcd-deployment-storage-keys](ScreenShots/InLab/05-etcd-deployment-storage-keys.png)
 
 #### Step 5: Trace 5 – Pod Sandbox and Container on Node (`crictl`)
-- **Why and what we are doing:** Jumping directly onto `klu-worker` with `docker exec` and `crictl` let me see the actual Pod sandbox and `nginx` container running inside `containerd`.
+- **Why and what we are doing:** Check `kubectl get pods -o wide` to see which worker node hosts your `web` Pod (for example, `klu-worker`), then jump onto that node with `docker exec` and `crictl` to inspect the Pod sandbox and `nginx` container inside `containerd`.
 ```powershell
+kubectl get pods -o wide
 $NODE = "klu-worker"
 docker exec $NODE crictl pods --name web
 docker exec $NODE crictl ps --name nginx
@@ -65,7 +66,7 @@ docker exec $NODE crictl ps --name nginx
 ![06-container-runtime-crictl](ScreenShots/InLab/06-container-runtime-crictl.png)
 
 #### Step 6: Trace 6 – Pod IP and Kubelet Logs
-- **Why and what we are doing:** Inspecting the sandbox in `crictl` showed the exact same IP as `status.podIP`, and `journalctl -u kubelet` showed kubelet's `SyncLoop ADD` when it received the Pod assignment.
+- **Why and what we are doing:** Copy `<POD-ID>` from the `POD ID` column of `crictl pods --name web` above. Inspecting the sandbox in `crictl` showed the exact same IP as `status.podIP`, and `journalctl -u kubelet` showed kubelet's `SyncLoop ADD` when it received the Pod assignment.
 ```powershell
 docker exec $NODE crictl inspectp <POD-ID> | Select-String '"ip"'
 docker exec $NODE journalctl -u kubelet --no-pager | Select-String "web-" | Select-Object -Last 5
