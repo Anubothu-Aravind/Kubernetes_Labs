@@ -6,6 +6,71 @@
     set(k, v) { try { localStorage.setItem(k, v); } catch { /* storage blocked */ } },
   };
 
+  /* reusable intentional skeleton loader (min 900ms, 220ms reveal, cancellable) */
+  const MIN_SKEL_MS = 900;
+  const REVEAL_MS = 220;
+  const activeSkels = new WeakMap();
+  const SKEL_TEMPLATES = {
+    workbench: '<div class="skel-wb"><div class="skel-col"><span class="skel-shimmer skel-line skel-line--mid"></span><span class="skel-shimmer skel-line"></span><span class="skel-shimmer skel-line skel-line--short"></span><span class="skel-shimmer skel-line"></span></div><div class="skel-col"><span class="skel-shimmer skel-node"></span><div class="skel-row-2"><span class="skel-shimmer skel-node"></span><span class="skel-shimmer skel-node"></span></div></div></div>',
+    sim: '<div class="skel-sim"><span class="skel-shimmer skel-sim-bar"></span><div class="skel-sim-pods"><span class="skel-shimmer skel-pill"></span><span class="skel-shimmer skel-pill"></span><span class="skel-shimmer skel-pill"></span></div><span class="skel-shimmer skel-line skel-line--mid"></span></div>',
+    cards: '<div class="skel-cards"><span class="skel-shimmer skel-card"></span><span class="skel-shimmer skel-card"></span><span class="skel-shimmer skel-card"></span><span class="skel-shimmer skel-card"></span></div>',
+    table: '<div class="skel-table"><span class="skel-shimmer skel-table-row"></span><span class="skel-shimmer skel-table-row"></span><span class="skel-shimmer skel-table-row"></span><span class="skel-shimmer skel-table-row"></span></div>',
+    fill: '<span class="skel-shimmer skel-fill"></span>',
+  };
+
+  const cancelSkeleton = (host) => {
+    const cur = activeSkels.get(host);
+    if (!cur) return;
+    cur.cancelled = true;
+    cur.ac.abort();
+    clearTimeout(cur.minTimer);
+    clearTimeout(cur.fadeTimer);
+    activeSkels.delete(host);
+    host.removeAttribute('aria-busy');
+    host.classList.remove('is-skel-loading', 'is-skel-leaving');
+    host.querySelector(':scope > .skel-overlay')?.remove();
+  };
+
+  const runWithSkeleton = (host, taskFn, opts = {}) => {
+    if (!host) return Promise.resolve();
+    cancelSkeleton(host);
+    const { variant = 'table', dark = false, flush = false, minMs = MIN_SKEL_MS, busyTarget = host, onReady, onError } = opts;
+    const ac = new AbortController();
+    const state = { cancelled: false, ac, minTimer: 0, fadeTimer: 0 };
+    activeSkels.set(host, state);
+
+    host.classList.add('skel-host', 'is-skel-loading');
+    busyTarget.setAttribute('aria-busy', 'true');
+
+    const overlay = document.createElement('div');
+    overlay.className = `skel-overlay${dark ? ' skel-overlay--dark' : ''}${flush ? ' skel-overlay--flush' : ''}`;
+    overlay.setAttribute('aria-hidden', 'true');
+    overlay.innerHTML = SKEL_TEMPLATES[variant] || SKEL_TEMPLATES.table;
+    host.appendChild(overlay);
+
+    const minDone = new Promise((resolve) => { state.minTimer = setTimeout(resolve, minMs); });
+    const taskDone = Promise.resolve().then(() => taskFn(ac.signal));
+
+    return Promise.allSettled([taskDone, minDone]).then(([taskRes]) => {
+      if (state.cancelled || activeSkels.get(host) !== state) return;
+      if (taskRes.status === 'rejected') {
+        if (onError) onError(taskRes.reason);
+      } else if (onReady) {
+        onReady(taskRes.value);
+      }
+      busyTarget.removeAttribute('aria-busy');
+      host.classList.add('is-skel-leaving');
+      const finishFade = () => {
+        if (state.cancelled || activeSkels.get(host) !== state) return;
+        host.classList.remove('is-skel-loading', 'is-skel-leaving');
+        overlay.remove();
+        activeSkels.delete(host);
+      };
+      if (reduced) finishFade();
+      else state.fadeTimer = setTimeout(finishFade, REVEAL_MS);
+    });
+  };
+
   /* copy buttons: icon turns into a tick for 1.4s, or shows error on failure */
   document.addEventListener('click', async (e) => {
     const btn = e.target.closest('.copy');
@@ -43,7 +108,8 @@
   /* tab switchers: arrow keys move, every panel shows without script */
   document.querySelectorAll('[data-switch]').forEach((sw) => {
     const tabs = [...sw.querySelectorAll('[role="tab"]')];
-    const select = (tab, focus) => {
+    const stage = sw.querySelector('.acts-stage');
+    const applyPanel = (tab) => {
       tabs.forEach((t) => {
         const on = t === tab;
         t.setAttribute('aria-selected', String(on));
@@ -51,18 +117,26 @@
         const panel = document.getElementById(t.getAttribute('aria-controls'));
         if (panel) panel.hidden = !on;
       });
+    };
+    const select = (tab, focus, withSkel = false) => {
+      if (withSkel && stage) {
+        tabs.forEach((t) => { const on = t === tab; t.setAttribute('aria-selected', String(on)); t.tabIndex = on ? 0 : -1; });
+        runWithSkeleton(stage, () => Promise.resolve(), { variant: 'table', onReady: () => applyPanel(tab) });
+      } else {
+        applyPanel(tab);
+      }
       if (focus) tab.focus();
     };
     tabs.forEach((t, i) => {
-      t.addEventListener('click', () => select(t));
+      t.addEventListener('click', () => select(t, false, true));
       t.addEventListener('keydown', (e) => {
         const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
         if (!d) return;
         e.preventDefault();
-        select(tabs[(i + d + tabs.length) % tabs.length], true);
+        select(tabs[(i + d + tabs.length) % tabs.length], true, true);
       });
     });
-    select(tabs.find((t) => t.getAttribute('aria-selected') === 'true') || tabs[0]);
+    select(tabs.find((t) => t.getAttribute('aria-selected') === 'true') || tabs[0], false, false);
   });
 
   /* OS tabs on the install page */
@@ -205,24 +279,34 @@
       }
     };
 
+    const wbGrid = document.querySelector('.v2-wb-grid');
     const run = async (key = 'boot') => {
       const id = ++runId;
       const steps = HERO_SCENARIOS[key] || HERO_SCENARIOS.boot;
-      renderScenario(key);
-      if (wiresEl) wiresEl.classList.remove('is-active');
-      if (ctrlChain) ctrlChain.hidden = key === 'boot';
-      if (rsCount) rsCount.textContent = key === 'heal' ? '3/3 Ready' : '0/3';
-      diagram.querySelectorAll('[data-node]').forEach((n) => n.classList.remove('lit', 'is-notready'));
-      if (key === 'boot') {
-        Object.entries(defaultRoles).forEach(([k, v]) => setNodeRole(k, v));
-      } else {
-        light('cp,w1,w2');
-        if (wiresEl) wiresEl.classList.add('is-active');
-        setNodeRole('cp', 'Ready'); setNodeRole('w1', 'Ready'); setNodeRole('w2', 'Ready');
-      }
-      podState.w1 = key === 'heal' ? [{ name: 'web-9xk2p', st: 'ok' }, { name: 'web-7t2vn', st: 'ok' }] : [];
-      podState.w2 = key === 'heal' ? [{ name: 'web-4m7qr', st: 'ok' }] : [];
-      syncPods();
+      const resetWorkbench = () => {
+        renderScenario(key);
+        if (wiresEl) wiresEl.classList.remove('is-active');
+        if (ctrlChain) ctrlChain.hidden = key === 'boot';
+        if (rsCount) rsCount.textContent = key === 'heal' ? '3/3 Ready' : '0/3';
+        diagram.querySelectorAll('[data-node]').forEach((n) => n.classList.remove('lit', 'is-notready'));
+        if (key === 'boot') {
+          Object.entries(defaultRoles).forEach(([k, v]) => setNodeRole(k, v));
+        } else {
+          light('cp,w1,w2');
+          if (wiresEl) wiresEl.classList.add('is-active');
+          setNodeRole('cp', 'Ready'); setNodeRole('w1', 'Ready'); setNodeRole('w2', 'Ready');
+        }
+        podState.w1 = key === 'heal' ? [{ name: 'web-9xk2p', st: 'ok' }, { name: 'web-7t2vn', st: 'ok' }] : [];
+        podState.w2 = key === 'heal' ? [{ name: 'web-4m7qr', st: 'ok' }] : [];
+        syncPods();
+      };
+      if (replayBtn) replayBtn.hidden = true;
+      await runWithSkeleton(wbGrid, () => Promise.resolve(), {
+        variant: 'workbench',
+        dark: true,
+        onReady: resetWorkbench,
+      });
+      if (id !== runId) return;
 
       const lines = [...session.querySelectorAll('.ln')];
       if (reduced) {
@@ -302,8 +386,10 @@
     const clearTimers = () => { timerIds.forEach(clearTimeout); timerIds = []; };
     const later = (fn, ms) => timerIds.push(setTimeout(fn, reduced ? 0 : ms));
 
+    const canvasEl = deploySim.querySelector('.k8s-canvas');
     const reset = () => {
       clearTimers();
+      cancelSkeleton(canvasEl);
       setBadge('deploy', 'idle', '');
       setBadge('rs', 'waiting', '');
       setBadge('svc', 'waiting', '');
@@ -325,33 +411,36 @@
       applyBtn.setAttribute('aria-busy', 'true');
       applyBtn.textContent = 'Applying...';
       logEl.textContent = '1/4 Parsing web.yaml and posting Deployment/web to kube-apiserver...';
-      setBadge('deploy', 'active', 'is-active');
-      later(() => {
-        logEl.textContent = '2/4 Deployment created ReplicaSet/web-6d8f (desired: 3)...';
-        setBadge('rs', '3/3 desired', 'is-active');
-        setPods([
-          { name: 'web-1', state: 'ContainerCreating', cls: 'is-creating' },
-          { name: 'web-2', state: 'ContainerCreating', cls: 'is-creating' },
-          { name: 'web-3', state: 'ContainerCreating', cls: 'is-creating' },
-        ]);
-      }, 320);
-      later(() => {
-        logEl.textContent = '3/4 All 3 Pods passed readiness and are Running across worker nodes.';
-        setPods([
-          { name: 'web-1', state: 'Running', cls: 'is-running' },
-          { name: 'web-2', state: 'Running', cls: 'is-running' },
-          { name: 'web-3', state: 'Running', cls: 'is-running' },
-        ]);
-      }, 760);
-      later(() => {
-        logEl.textContent = '4/4 Service/web bound 3 endpoints on port 80. Ready for traffic.';
-        setBadge('deploy', 'ready', 'is-ready');
-        setBadge('rs', '3/3 ready', 'is-ready');
-        setBadge('svc', '3 endpoints', 'is-ready');
-        applyBtn.removeAttribute('aria-busy');
-        applyBtn.textContent = 'Applied';
-        killBtn.disabled = false;
-      }, 1150);
+      runWithSkeleton(canvasEl, () => Promise.resolve(), {
+        variant: 'sim',
+        onReady: () => {
+          setBadge('deploy', 'active', 'is-active');
+          logEl.textContent = '2/4 Deployment created ReplicaSet/web-6d8f (desired: 3)...';
+          setBadge('rs', '3/3 desired', 'is-active');
+          setPods([
+            { name: 'web-1', state: 'ContainerCreating', cls: 'is-creating' },
+            { name: 'web-2', state: 'ContainerCreating', cls: 'is-creating' },
+            { name: 'web-3', state: 'ContainerCreating', cls: 'is-creating' },
+          ]);
+          later(() => {
+            logEl.textContent = '3/4 All 3 Pods passed readiness and are Running across worker nodes.';
+            setPods([
+              { name: 'web-1', state: 'Running', cls: 'is-running' },
+              { name: 'web-2', state: 'Running', cls: 'is-running' },
+              { name: 'web-3', state: 'Running', cls: 'is-running' },
+            ]);
+          }, 360);
+          later(() => {
+            logEl.textContent = '4/4 Service/web bound 3 endpoints on port 80. Ready for traffic.';
+            setBadge('deploy', 'ready', 'is-ready');
+            setBadge('rs', '3/3 ready', 'is-ready');
+            setBadge('svc', '3 endpoints', 'is-ready');
+            applyBtn.removeAttribute('aria-busy');
+            applyBtn.textContent = 'Applied';
+            killBtn.disabled = false;
+          }, 760);
+        },
+      });
     });
 
     killBtn.addEventListener('click', () => {
@@ -363,15 +452,18 @@
         { name: 'web-2', state: 'Terminating', cls: 'is-terminating' },
         { name: 'web-3', state: 'Running', cls: 'is-running' },
       ]);
-      later(() => {
-        setPods([
-          { name: 'web-1', state: 'Running', cls: 'is-running' },
-          { name: 'web-4', state: 'Running (healed)', cls: 'is-running' },
-          { name: 'web-3', state: 'Running', cls: 'is-running' },
-        ]);
-        logEl.textContent = 'Self-healed: web-4 replaced web-2 and Service/web updated its endpoints.';
-        killBtn.disabled = false;
-      }, 650);
+      runWithSkeleton(canvasEl, () => Promise.resolve(), {
+        variant: 'sim',
+        onReady: () => {
+          setPods([
+            { name: 'web-1', state: 'Running', cls: 'is-running' },
+            { name: 'web-4', state: 'Running (healed)', cls: 'is-running' },
+            { name: 'web-3', state: 'Running', cls: 'is-running' },
+          ]);
+          logEl.textContent = 'Self-healed: web-4 replaced web-2 and Service/web updated its endpoints.';
+          killBtn.disabled = false;
+        },
+      });
     });
 
     resetBtn.addEventListener('click', reset);
@@ -398,29 +490,45 @@
     updateProg();
   }
 
-  /* screenshot loading skeleton & error fallback + lightbox with aria-busy */
+  /* home: intentional skeleton reveal for chapter cards */
+  const chapGrid = document.querySelector('.chap-grid');
+  if (chapGrid) {
+    runWithSkeleton(chapGrid, () => Promise.resolve(), { variant: 'cards' });
+  }
+
+  /* screenshot loading skeleton (min 900ms) & error fallback + lightbox with aria-busy */
   document.querySelectorAll('.shot img').forEach((im) => {
     const fig = im.closest('.shot');
-    if (!fig) return;
-    const onLoad = () => fig.classList.remove('is-loading');
-    const onErr = () => {
-      fig.classList.remove('is-loading');
-      fig.classList.add('is-error');
-      if (!fig.querySelector('.shot-err')) {
-        const p = document.createElement('p');
-        p.className = 'shot-err';
-        p.textContent = 'Screenshot could not be loaded.';
-        fig.appendChild(p);
+    const link = im.closest('a');
+    if (!fig || !link) return;
+    const waitImg = (signal) => new Promise((resolve, reject) => {
+      if (im.complete) {
+        if (im.naturalWidth === 0) reject(new Error('Image failed'));
+        else resolve();
+        return;
       }
-    };
-    if (im.complete) {
-      if (im.naturalWidth === 0) onErr();
-      else onLoad();
-    } else {
-      fig.classList.add('is-loading');
-      im.addEventListener('load', onLoad, { once: true });
-      im.addEventListener('error', onErr, { once: true });
-    }
+      const onLoad = () => resolve();
+      const onErr = () => reject(new Error('Image failed'));
+      im.addEventListener('load', onLoad, { once: true, signal });
+      im.addEventListener('error', onErr, { once: true, signal });
+    });
+    runWithSkeleton(link, waitImg, {
+      variant: 'fill',
+      dark: true,
+      flush: true,
+      busyTarget: fig,
+      onReady: () => { fig.classList.remove('is-loading'); },
+      onError: () => {
+        fig.classList.remove('is-loading');
+        fig.classList.add('is-error');
+        if (!fig.querySelector('.shot-err')) {
+          const p = document.createElement('p');
+          p.className = 'shot-err';
+          p.textContent = 'Screenshot could not be loaded.';
+          fig.appendChild(p);
+        }
+      },
+    });
   });
 
   const box = document.querySelector('.lightbox');
@@ -433,6 +541,7 @@
     box.insertBefore(stage, cap);
     let opener = null;
     const close = () => {
+      cancelSkeleton(stage);
       box.hidden = true;
       box.removeAttribute('aria-busy');
       stage.classList.remove('is-error');
@@ -445,20 +554,29 @@
       e.preventDefault();
       opener = a;
       const caption = a.dataset.caption || '';
+      const href = a.getAttribute('href');
       stage.classList.remove('is-error');
-      box.setAttribute('aria-busy', 'true');
       cap.textContent = 'Loading screenshot...';
-      img.onload = () => { box.removeAttribute('aria-busy'); cap.textContent = caption; };
-      img.onerror = () => {
-        box.removeAttribute('aria-busy');
-        stage.classList.add('is-error');
-        cap.textContent = 'Screenshot could not be loaded.';
-      };
-      img.src = a.getAttribute('href');
       img.alt = a.querySelector('img')?.alt || '';
       box.hidden = false;
       document.body.style.overflow = 'hidden';
       box.querySelector('.lightbox-close').focus();
+      runWithSkeleton(stage, (signal) => new Promise((resolve, reject) => {
+        img.onload = () => resolve();
+        img.onerror = () => reject(new Error('Image failed'));
+        signal.addEventListener('abort', () => { img.onload = null; img.onerror = null; }, { once: true });
+        img.src = href;
+      }), {
+        variant: 'fill',
+        dark: true,
+        flush: true,
+        busyTarget: box,
+        onReady: () => { cap.textContent = caption; },
+        onError: () => {
+          stage.classList.add('is-error');
+          cap.textContent = 'Screenshot could not be loaded.';
+        },
+      });
     });
     box.addEventListener('click', (e) => { if (e.target === box || e.target.closest('.lightbox-close')) close(); });
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !box.hidden) close(); });
@@ -472,8 +590,9 @@
     const chips = [...document.querySelectorAll('.chip')];
     const empty = document.querySelector('.empty');
     const countEl = document.getElementById('cmd-count');
+    const cmdResults = document.querySelector('[data-cmd-results]');
     let cat = 'all';
-    const apply = () => {
+    const applyNow = () => {
       const words = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
       let shown = 0;
       cards.forEach((c) => {
@@ -485,21 +604,25 @@
       empty.hidden = shown > 0;
       if (countEl) countEl.textContent = `${shown} ${shown === 1 ? 'command' : 'commands'}`;
     };
+    const applyWithSkel = () => {
+      if (!cmdResults) return applyNow();
+      runWithSkeleton(cmdResults, () => Promise.resolve(), { variant: 'table', onReady: applyNow });
+    };
     chips.forEach((ch) => ch.addEventListener('click', () => {
       cat = ch.dataset.cat;
       chips.forEach((c) => c.setAttribute('aria-pressed', String(c === ch)));
-      apply();
+      applyWithSkel();
     }));
-    search.addEventListener('input', apply);
+    search.addEventListener('input', applyWithSkel);
     document.querySelector('[data-cmd-reset]')?.addEventListener('click', () => {
       search.value = '';
       cat = 'all';
       chips.forEach((c) => c.setAttribute('aria-pressed', String(c.dataset.cat === 'all')));
-      apply();
+      applyWithSkel();
       search.focus();
     });
     const q = new URLSearchParams(location.search).get('q');
-    if (q) { search.value = q; apply(); }
+    if (q) { search.value = q; applyWithSkel(); }
     document.addEventListener('keydown', (e) => {
       if (e.key === '/' && !/input|textarea/i.test(document.activeElement.tagName)) { e.preventDefault(); search.focus(); }
     });
@@ -561,77 +684,87 @@
       cordon: ['0/3 nodes available: 1 untolerated taint, 2 node(s) were unschedulable (NodeUnschedulable)', 'Fixed: kubectl uncordon klu-worker klu-worker2. Pod closed is Running on klu-worker.']
     };
 
+    const simStage = boxEl.querySelector('.sim-stage') || boxEl;
     boxEl.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-sim-act]');
       if (!btn) return;
       const act = btn.dataset.simAct;
 
-      if (kind === 'replicas') {
-        if (act === 'inc' && rep < 5) rep++;
-        else if (act === 'dec' && rep > 1) rep--;
-        else if (act === 'rollout') ver = 'v1.28';
-        else if (act === 'rollback') ver = 'v1.27';
-        renderRep();
-      } else if (kind === 'service') {
-        ipN += 3;
-        const ipEl = boxEl.querySelector('[data-pod-ip]');
-        if (ipEl) ipEl.textContent = `web-1 (10.244.1.${ipN})`;
-        status.textContent = `EndpointSlice updated to 10.244.1.${ipN}`;
-      } else if (kind === 'triage') {
-        if (act === 'pending') { status.textContent = 'Check scheduling events'; out.innerHTML = 'Run <code>kubectl describe pod &lt;name&gt;</code> and read the <code>FailedScheduling</code> event at the bottom.'; }
-        if (act === 'crash') { status.textContent = 'Check container stdout'; out.innerHTML = 'Run <code>kubectl logs &lt;name&gt; --previous</code> to read why the container exited before restarting.'; }
-        if (act === 'conflict') { status.textContent = 'Stale resourceVersion'; out.innerHTML = 'Re-fetch the latest YAML with <code>kubectl get -o yaml</code> before running <code>kubectl replace</code>.'; }
-      } else if (kind === 'lab1') {
-        if (act === 'kill' && !workerDown) {
-          btn.disabled = true;
-          btn.setAttribute('aria-busy', 'true');
-          btn.textContent = 'Healing...';
-          status.textContent = '2 / 3 Ready: ReplicaSet recreating Pod...';
-          setTimeout(() => {
-            btn.disabled = false;
-            btn.removeAttribute('aria-busy');
-            btn.textContent = 'Kill a Pod';
-            if (!workerDown) status.textContent = '3 / 3 Pods Running (self-healed)';
-          }, 550);
-        } else if (act === 'stop') {
-          workerDown = true;
-          status.textContent = 'klu-worker NotReady: Pods moved to klu-worker2';
-          pods.innerHTML = `<div class="sim-node is-down" data-n="w1"><div class="sim-node-head">${NODE_HEX}<strong>klu-worker (NotReady)</strong></div><div class="pod-strip"><span class="k8s-pod-pill is-dead">${POD_HEX}<span>evicted</span></span></div></div><div class="sim-node" data-n="w2"><div class="sim-node-head">${NODE_HEX}<strong>klu-worker2 (Ready)</strong></div><div class="pod-strip"><span class="k8s-pod-pill is-running">${POD_HEX}<span>web-1</span></span><span class="k8s-pod-pill is-running">${POD_HEX}<span>web-2</span></span><span class="k8s-pod-pill is-running">${POD_HEX}<span>web-3</span></span></div></div>`;
-        } else if (act === 'reset') {
-          workerDown = false;
-          status.textContent = '3 / 3 Pods Running';
-          pods.innerHTML = `<div class="sim-node" data-n="w1"><div class="sim-node-head">${NODE_HEX}<strong>klu-worker (Ready)</strong></div><div class="pod-strip"><span class="k8s-pod-pill is-running">${POD_HEX}<span>web-1</span></span><span class="k8s-pod-pill is-running">${POD_HEX}<span>web-2</span></span></div></div><div class="sim-node" data-n="w2"><div class="sim-node-head">${NODE_HEX}<strong>klu-worker2 (Ready)</strong></div><div class="pod-strip"><span class="k8s-pod-pill is-running">${POD_HEX}<span>web-3</span></span></div></div>`;
+      const applyAction = () => {
+        if (kind === 'replicas') {
+          if (act === 'inc' && rep < 5) rep++;
+          else if (act === 'dec' && rep > 1) rep--;
+          else if (act === 'rollout') ver = 'v1.28';
+          else if (act === 'rollback') ver = 'v1.27';
+          renderRep();
+        } else if (kind === 'service') {
+          ipN += 3;
+          const ipEl = boxEl.querySelector('[data-pod-ip]');
+          if (ipEl) ipEl.textContent = `web-1 (10.244.1.${ipN})`;
+          status.textContent = `EndpointSlice updated to 10.244.1.${ipN}`;
+        } else if (kind === 'triage') {
+          if (act === 'pending') { status.textContent = 'Check scheduling events'; out.innerHTML = 'Run <code>kubectl describe pod &lt;name&gt;</code> and read the <code>FailedScheduling</code> event at the bottom.'; }
+          if (act === 'crash') { status.textContent = 'Check container stdout'; out.innerHTML = 'Run <code>kubectl logs &lt;name&gt; --previous</code> to read why the container exited before restarting.'; }
+          if (act === 'conflict') { status.textContent = 'Stale resourceVersion'; out.innerHTML = 'Re-fetch the latest YAML with <code>kubectl get -o yaml</code> before running <code>kubectl replace</code>.'; }
+        } else if (kind === 'lab1') {
+          if (act === 'kill' && !workerDown) {
+            status.textContent = '3 / 3 Pods Running (self-healed)';
+          } else if (act === 'stop') {
+            workerDown = true;
+            status.textContent = 'klu-worker NotReady: Pods moved to klu-worker2';
+            pods.innerHTML = `<div class="sim-node is-down" data-n="w1"><div class="sim-node-head">${NODE_HEX}<strong>klu-worker (NotReady)</strong></div><div class="pod-strip"><span class="k8s-pod-pill is-dead">${POD_HEX}<span>evicted</span></span></div></div><div class="sim-node" data-n="w2"><div class="sim-node-head">${NODE_HEX}<strong>klu-worker2 (Ready)</strong></div><div class="pod-strip"><span class="k8s-pod-pill is-running">${POD_HEX}<span>web-1</span></span><span class="k8s-pod-pill is-running">${POD_HEX}<span>web-2</span></span><span class="k8s-pod-pill is-running">${POD_HEX}<span>web-3</span></span></div></div>`;
+          } else if (act === 'reset') {
+            workerDown = false;
+            status.textContent = '3 / 3 Pods Running';
+            pods.innerHTML = `<div class="sim-node" data-n="w1"><div class="sim-node-head">${NODE_HEX}<strong>klu-worker (Ready)</strong></div><div class="pod-strip"><span class="k8s-pod-pill is-running">${POD_HEX}<span>web-1</span></span><span class="k8s-pod-pill is-running">${POD_HEX}<span>web-2</span></span></div></div><div class="sim-node" data-n="w2"><div class="sim-node-head">${NODE_HEX}<strong>klu-worker2 (Ready)</strong></div><div class="pod-strip"><span class="k8s-pod-pill is-running">${POD_HEX}<span>web-3</span></span></div></div>`;
+          }
+        } else if (kind === 'lab2') {
+          traceIdx = act === 'reset' ? 0 : (traceIdx + 1) % traceSteps.length;
+          status.textContent = `Step ${traceIdx + 1} of ${traceSteps.length}`;
+          out.innerHTML = traceSteps[traceIdx];
+        } else if (kind === 'lab3') {
+          if (act === 'label') {
+            status.textContent = 'nsInformer Add/Update → Queue → reconcile()';
+            if (pods) pods.innerHTML = `<span class="k8s-pod-pill is-running">${CM_HEX}<span>welcome ConfigMap (Present)</span></span>`;
+            out.innerHTML = '<code>created ConfigMap welcome in namespace team-a</code>';
+          }
+          if (act === 'delete') {
+            status.textContent = 'cmInformer DeleteFunc → Queue → self-healed';
+            if (pods) pods.innerHTML = `<span class="k8s-pod-pill is-running">${CM_HEX}<span>welcome ConfigMap (Self-Healed)</span></span>`;
+            out.innerHTML = '<code>created ConfigMap welcome in namespace team-a (healed drift)</code>';
+          }
+          if (act === 'unlabel') {
+            status.textContent = 'Label removed → Task 3 cleanup';
+            if (pods) pods.innerHTML = `<span class="k8s-pod-pill is-dead">${CM_HEX}<span>welcome ConfigMap (Deleted)</span></span>`;
+            out.innerHTML = '<code>deleted ConfigMap student-2601050069 in namespace team-a</code>';
+          }
+        } else if (kind === 'lab4') {
+          if (act === 'fix') {
+            status.textContent = 'Running';
+            out.textContent = lab4Msgs[lab4Mode][1];
+          } else {
+            lab4Mode = act;
+            status.textContent = 'Pending (FailedScheduling)';
+            out.textContent = lab4Msgs[lab4Mode][0];
+          }
+        } else if (kind === 'lab5') {
+          if (act === 'valid') {
+            status.textContent = '201 Created → Reconciled';
+            if (pods) pods.innerHTML = `<span class="k8s-pod-pill is-running">${CM_HEX}<span>Website/home (replicas: 2)</span></span>`;
+            out.innerHTML = '<code>Reconciling Website {"name": "home", "namespace": "default"}</code>';
+          } else if (act === 'badrep') {
+            status.textContent = '422 Invalid (Rejected by API Server)';
+            if (pods) pods.innerHTML = `<span class="k8s-pod-pill is-dead">${CM_HEX}<span>spec.replicas: 9 &gt; max 5</span></span>`;
+            out.innerHTML = '<code>The Website "invalid-replicas" is invalid: spec.replicas: Invalid value: 9: must be &lt;= 5</code>';
+          } else if (act === 'badmsg') {
+            status.textContent = '422 Invalid (Rejected by API Server)';
+            if (pods) pods.innerHTML = `<span class="k8s-pod-pill is-dead">${CM_HEX}<span>spec.message: "" (minLength 1)</span></span>`;
+            out.innerHTML = '<code>The Website "invalid-message" is invalid: spec.message: Invalid value: "": spec.message in body should be at least 1 chars long</code>';
+          }
         }
-      } else if (kind === 'lab2') {
-        traceIdx = act === 'reset' ? 0 : (traceIdx + 1) % traceSteps.length;
-        status.textContent = `Step ${traceIdx + 1} of ${traceSteps.length}`;
-        out.innerHTML = traceSteps[traceIdx];
-      } else if (kind === 'lab3') {
-        if (act === 'label') {
-          status.textContent = 'nsInformer Add/Update → Queue → reconcile()';
-          if (pods) pods.innerHTML = `<span class="k8s-pod-pill is-running">${CM_HEX}<span>welcome ConfigMap (Present)</span></span>`;
-          out.innerHTML = '<code>created ConfigMap welcome in namespace team-a</code>';
-        }
-        if (act === 'delete') {
-          status.textContent = 'cmInformer DeleteFunc → Queue → self-healed';
-          if (pods) pods.innerHTML = `<span class="k8s-pod-pill is-running">${CM_HEX}<span>welcome ConfigMap (Self-Healed)</span></span>`;
-          out.innerHTML = '<code>created ConfigMap welcome in namespace team-a (healed drift)</code>';
-        }
-        if (act === 'unlabel') {
-          status.textContent = 'Label removed → Task 3 cleanup';
-          if (pods) pods.innerHTML = `<span class="k8s-pod-pill is-dead">${CM_HEX}<span>welcome ConfigMap (Deleted)</span></span>`;
-          out.innerHTML = '<code>deleted ConfigMap student-2601050069 in namespace team-a</code>';
-        }
-      } else if (kind === 'lab4') {
-        if (act === 'fix') {
-          status.textContent = 'Running';
-          out.textContent = lab4Msgs[lab4Mode][1];
-        } else {
-          lab4Mode = act;
-          status.textContent = 'Pending (FailedScheduling)';
-          out.textContent = lab4Msgs[lab4Mode][0];
-        }
-      }
+      };
+
+      runWithSkeleton(simStage, () => Promise.resolve(), { variant: 'sim', onReady: applyAction });
     });
   });
 
@@ -655,11 +788,16 @@
   const troubleWrap = document.querySelector('[data-trouble-chips]');
   if (troubleWrap) {
     const tChips = [...troubleWrap.querySelectorAll('.chip')];
+    const tList = document.querySelector('.trouble-list');
     const tItems = [...document.querySelectorAll('.trouble')];
     tChips.forEach((ch) => ch.addEventListener('click', () => {
       const sym = ch.dataset.sym;
       tChips.forEach((c) => c.setAttribute('aria-pressed', String(c === ch)));
-      tItems.forEach((it) => { it.hidden = !(sym === 'all' || it.dataset.sym.includes(sym)); });
+      const applyFilter = () => {
+        tItems.forEach((it) => { it.hidden = !(sym === 'all' || it.dataset.sym.includes(sym)); });
+      };
+      if (tList) runWithSkeleton(tList, () => Promise.resolve(), { variant: 'table', onReady: applyFilter });
+      else applyFilter();
     }));
   }
 })();

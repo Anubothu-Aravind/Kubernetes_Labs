@@ -100,11 +100,15 @@ function countQuestions(md) {
 }
 
 function listSourceFiles(dir) {
+  const skipDirs = new Set(['ScreenShots', 'bin', 'hack', 'test', 'default', 'manager', 'network-policy', 'prometheus', 'rbac', 'samples']);
+  const skipFiles = /^(zz_generated\.|.*_test\.go$|groupversion_info\.go$|kustomiz)/;
   const out = [];
   const walk = (rel) => {
     for (const entry of fs.readdirSync(path.join(REPO_ROOT, rel), { withFileTypes: true })) {
+      if (entry.name.startsWith('.')) continue;
       const child = `${rel}/${entry.name}`;
-      if (entry.isDirectory()) { if (entry.name !== 'ScreenShots') walk(child); continue; }
+      if (entry.isDirectory()) { if (!skipDirs.has(entry.name)) walk(child); continue; }
+      if (skipFiles.test(entry.name) || child.endsWith('/cmd/main.go')) continue;
       const ext = path.extname(entry.name).toLowerCase();
       if (['.go', '.yaml', '.yml', '.json', '.sh', '.ps1', '.mod'].includes(ext)) out.push(child);
     }
@@ -237,6 +241,7 @@ function unescape(s) {
 
 function codeBlock(text, lang = '', file = '') {
   const key = (lang || '').split(/\s+/)[0].toLowerCase();
+  if (key === 'mermaid') return '';
   const language = LANG_ALIASES[key] || (hljs.getLanguage(key) ? key : 'plaintext');
   const label = file || LANG_LABELS[language] || key || 'text';
   if (!file && (language === 'bash' || language === 'powershell')) {
@@ -919,6 +924,15 @@ const LAB_FLOWS = {
       { icon: 'node', title: 'Bind to Node', sub: 'Runs or logs event' },
     ],
   },
+  5: {
+    title: 'How the Website CRD validates & triggers Reconcile()',
+    nodes: [
+      { icon: 'deploy', title: 'kubectl apply', sub: 'Submits Website YAML' },
+      { icon: 'cp', title: 'OpenAPI Schema', sub: 'Checks MinLength & 1..5' },
+      { icon: 'rs', title: 'etcd Store', sub: 'Saves valid web.klu.edu' },
+      { icon: 'cm', title: 'WebsiteReconciler', sub: 'Logs Reconciling Website' },
+    ],
+  },
 };
 
 function labFlowchart(n) {
@@ -998,6 +1012,23 @@ function labSimulator(n) {
           <div class="sim-node"><div class="sim-node-head">${K8S_ICONS.node}<strong>klu-worker &amp; worker2</strong></div><span class="sim-badge">Ready</span></div>
         </div>
         <p class="sim-out" data-sim-out>Select a Pod failure mode above to see which scheduler filter rejects each node.</p>
+      </div>
+    </section>`;
+  }
+  if (n === 5) {
+    return `<section class="sim-box" data-sim="lab5" aria-label="Interactive CRD validation and reconciler simulator">
+      <div class="sim-head"><strong>Interactive CRD Validator &amp; Reconciler</strong><span class="sim-state" data-sim-status>Ready for manifest</span></div>
+      <div class="sim-controls">
+        <button class="key key--primary" type="button" data-sim-act="valid">website-valid.yaml</button>
+        <button class="key" type="button" data-sim-act="badrep">invalid-replicas (9)</button>
+        <button class="key" type="button" data-sim-act="badmsg">invalid-message ("")</button>
+      </div>
+      <div class="ns-frame">
+        <div class="ns-tag">${K8S_ICONS.cp}<span>websites.web.klu.edu/v1alpha1</span></div>
+        <div class="sim-ctrl-vis" data-sim-pods>
+          <span class="k8s-pod-pill">${K8S_ICONS.cm}<span>Website CRD installed</span></span>
+        </div>
+        <p class="sim-out" data-sim-out>Pick a manifest above to test OpenAPI schema validation and controller reconciliation.</p>
       </div>
     </section>`;
   }
@@ -1102,8 +1133,10 @@ function renderCommands() {
       ${LESSON_ORDER.map((id) => `<button type="button" class="chip" data-cat="${id}" aria-pressed="false">${esc(lessonCat(id).label)} ${count(id)}</button>`).join('')}
     </div>
   </div>
-  <div class="empty" role="status" hidden><p>No command matches that filter.</p><button type="button" class="key" data-cmd-reset>Reset search &amp; filters</button></div>
-  ${groups}
+  <div class="cmd-results" data-cmd-results>
+    <div class="empty" role="status" hidden><p>No command matches that filter.</p><button type="button" class="key" data-cmd-reset>Reset search &amp; filters</button></div>
+    ${groups}
+  </div>
   <section id="shell-diffs">
     <h2>bash and PowerShell, side by side</h2>
     <div class="table-wrap"><table><thead><tr><th scope="col">Task</th><th scope="col">bash or zsh</th><th scope="col">PowerShell</th></tr></thead><tbody>

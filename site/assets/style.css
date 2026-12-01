@@ -235,7 +235,9 @@ td.tools a { display: inline-block; margin-right: var(--space-xs); }
 .shot a { position: relative; display: block; cursor: zoom-in; overflow: hidden; background: var(--color-graphite-2); }
 .shot img { display: block; width: 100%; height: auto; max-height: 520px; object-fit: contain; object-position: left top; background: var(--color-graphite); }
 .shot.is-loading a::after, .lightbox[aria-busy="true"] .lightbox-stage::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent 0%, color-mix(in oklab, var(--color-graphite-ink) 10%, transparent) 50%, transparent 100%); transform: translateX(-100%); animation: shimmer 1.4s var(--ease-in-out) infinite; pointer-events: none; }
-.shot.is-loading img, .lightbox[aria-busy="true"] .lightbox-stage img { opacity: 0; }
+.shot img, .lightbox-stage img { transition: opacity var(--dur-short) var(--ease-out); }
+.shot.is-loading img, .shot.is-skel-loading img, .lightbox[aria-busy="true"] .lightbox-stage img { opacity: 0; }
+.shot.is-skel-leaving img, .lightbox.is-skel-leaving .lightbox-stage img { opacity: 1; }
 @keyframes shimmer { to { transform: translateX(100%); } }
 .lightbox-stage { position: relative; overflow: hidden; min-width: min(80vw, 48rem); min-height: 16rem; display: grid; place-items: center; border-radius: var(--radius-card); background: var(--color-graphite-2); }
 .lightbox[aria-busy="false"] .lightbox-stage, .lightbox:not([aria-busy]) .lightbox-stage { min-width: 0; min-height: 0; background: transparent; }
@@ -554,10 +556,40 @@ td.tools a { display: inline-block; margin-right: var(--space-xs); }
 @media (prefers-reduced-motion: reduce) {
   .caret { animation: none; }
   .key, .tray button, .copy, .chip, .node, .lesson { transition: none; }
-  .shot.is-loading a::after, .lightbox[aria-busy="true"] .lightbox-stage::after { animation: none; }
+  .shot.is-loading a::after, .lightbox[aria-busy="true"] .lightbox-stage::after, .skel-shimmer::after { animation: none; }
+  .skel-overlay, .shot img, .lightbox-stage img { transition: none; }
   .js .hero-session.is-running .ln:not(.shown) { visibility: visible; }
   .js .hero-diagram.is-running .node-card:not(.lit) { opacity: 1; border-color: var(--color-accent-2); }
 }
+
+/* ---------- intentional skeleton loading system ---------- */
+.skel-host { position: relative; }
+.cmd-results, .trouble-list { min-height: 12rem; }
+.skel-overlay { position: absolute; inset: 0; z-index: var(--z-raised); display: grid; align-content: start; gap: var(--space-sm); padding: var(--space-md); border-radius: inherit; background: var(--color-paper); overflow: hidden; opacity: 1; transition: opacity var(--dur-short) var(--ease-out); pointer-events: none; }
+.skel-overlay--dark { background: var(--color-graphite); color: var(--color-graphite-ink); }
+.skel-overlay--flush { padding: 0; align-content: stretch; }
+.is-skel-leaving > .skel-overlay, .is-skel-leaving .skel-overlay { opacity: 0; }
+.skel-shimmer { position: relative; overflow: hidden; border-radius: var(--radius-input); background: var(--color-paper-3); }
+.skel-overlay--dark .skel-shimmer { background: var(--color-graphite-2); color: var(--color-graphite-ink); }
+.skel-shimmer::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent 0%, color-mix(in oklab, var(--color-paper) 55%, transparent) 50%, transparent 100%); transform: translateX(-100%); animation: shimmer 1.3s var(--ease-in-out) infinite; }
+.skel-overlay--dark .skel-shimmer::after { background: linear-gradient(90deg, transparent 0%, color-mix(in oklab, var(--color-graphite-ink) 12%, transparent) 50%, transparent 100%); }
+.skel-wb { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); gap: var(--space-xl); height: 100%; align-items: center; }
+.skel-col { display: grid; gap: var(--space-xs); }
+.skel-line { height: 0.85rem; width: 100%; }
+.skel-line--short { width: 58%; }
+.skel-line--mid { width: 78%; }
+.skel-node { height: 3.5rem; border: 1px solid var(--color-graphite-glyph-1); }
+.skel-row-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-xs); }
+.skel-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-md); height: 100%; }
+.skel-card { min-height: 7.5rem; border: var(--rule-hair) solid var(--color-rule); }
+.skel-sim { display: grid; gap: var(--space-sm); }
+.skel-sim-bar { height: 2.25rem; width: 45%; }
+.skel-sim-pods { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-xs); }
+.skel-pill { height: 2.5rem; }
+.skel-table { display: grid; gap: var(--space-xs); }
+.skel-table-row { height: 2.75rem; border: var(--rule-hair) solid var(--color-rule); }
+.skel-fill { width: 100%; height: 100%; min-height: 100%; border-radius: 0; }
+@media (max-width: 60rem) { .skel-wb, .skel-cards, .skel-sim-pods { grid-template-columns: minmax(0, 1fr); } }
 
 .copy.err { color: var(--color-error); border-color: var(--color-error); }
 .shot.is-error a { display: none; }

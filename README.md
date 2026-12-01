@@ -37,3 +37,9 @@
   - Question 2: Induce `Pending` Pods across five experiments (`NodeResourcesFit`, `NodeAffinity`, `TaintToleration`, `NodePorts`, `NodeUnschedulable`) and match `FailedScheduling` events to their plugins.
 - **PostLab:**
   - Status: Pending / To be assigned.
+
+### [Lab 5: Build a Custom Resource Definition (CRD) & Operator with Kubebuilder](./Lab_5/README.md)
+- **InLab:**
+  - Question 1: Scaffold `website-operator` with `kubebuilder`, define `Website` (`web.klu.edu/v1alpha1`) with OpenAPI validation markers (`MinLength=1`, `Minimum=1`, `Maximum=5`), generate and install the CRD, test valid and invalid manifests, and run `WebsiteReconciler` locally (`make run`).
+- **PostLab:**
+  - Status: Pending / To be assigned.

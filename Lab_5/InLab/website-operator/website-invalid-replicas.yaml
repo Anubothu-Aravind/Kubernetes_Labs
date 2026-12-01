@@ -1,0 +1,7 @@
+apiVersion: web.klu.edu/v1alpha1
+kind: Website
+metadata:
+  name: invalid-replicas
+spec:
+  message: "Testing validation"
+  replicas: 9

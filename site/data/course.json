@@ -75,7 +75,21 @@
       "tools": ["docker", "kind", "kubectl", "go"],
       "resources": ["01_Weeks/Experiment4_PreLab_Notes.docx", "01_Weeks/Experiment4_Scheduler_Lab_Record.docx"]
     },
-    { "n": 5, "co": "CO2", "topic": "Scaffold the Website operator with kubebuilder; generate CRD YAML from Go types", "outcome": "Scaffold an operator project and generate its CRD with make manifests.", "tools": ["docker", "kind", "kubectl", "go", "kubebuilder"] },
+    {
+      "n": 5,
+      "co": "CO2",
+      "topic": "Scaffold the Website operator with kubebuilder; generate CRD YAML from Go types and test OpenAPI validation",
+      "outcome": "Scaffold an operator project, enforce CRD validation rules, and observe Reconcile() fire on valid resources.",
+      "story": "In Lab 3 we wrote a controller that watched namespaces with a magic label. Here we take the next step with Kubebuilder: we teach the Kubernetes API server a brand-new `Website` resource (`web.klu.edu/v1alpha1`), add OpenAPI validation markers so invalid manifests get rejected at the door, and watch `WebsiteReconciler` reconcile valid resources.",
+      "storyArc": {
+        "beat": "Chapter 5: Teaching Kubernetes a New Resource",
+        "hook": "Teammate: \"Instead of remembering magic labels on namespaces, can users just apply a Website YAML, and have Kubernetes reject bad replica counts automatically?\"",
+        "break": "Without a CRD schema, typos and invalid values (like 9 replicas or an empty message) slip into etcd and crash controllers later.",
+        "fix": "Scaffold website-operator with kubebuilder, add MinLength/Minimum/Maximum markers in website_types.go, run make manifests install, and start make run.",
+        "verify": "Apply website-valid.yaml (accepted and reconciled) and test website-invalid-replicas.yaml + website-invalid-message.yaml (rejected by kube-apiserver)."
+      },
+      "tools": ["docker", "kind", "kubectl", "go", "kubebuilder"]
+    },
     { "n": 6, "co": "CO2", "topic": "Implement Reconcile for the Website operator and deploy it to kind with RBAC", "outcome": "Build a working operator that recreates and cleans up its child objects.", "tools": ["docker", "kind", "kubectl", "go", "kubebuilder"] },
     { "n": 7, "co": "CO2", "topic": "Add status conditions and a finalizer to the operator; verify clean-up on delete", "outcome": "Verify status conditions and finalizer-based clean-up of an operator.", "tools": ["docker", "kind", "kubectl", "go", "kubebuilder"] },
     { "n": 8, "co": "CO2", "topic": "Test, measure and package the operator: envtest, custom metrics, install.yaml and Helm chart", "outcome": "Evaluate an operator with tests and metrics and package it for installation.", "tools": ["docker", "kind", "kubectl", "go", "kubebuilder", "helm"] },
