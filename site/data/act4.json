@@ -1,0 +1,303 @@
+{
+  "kubebuilder": {
+    "badge": "Act 4 · Chapter 1",
+    "beginner": "Imagine building an Operator like opening a franchise restaurant: instead of designing the kitchen, plumbing, and cash register from scratch, Kubebuilder hands you a proven starter kitchen (`PROJECT`, `Makefile`, `cmd/main.go`, `api/`, and `internal/controller/`) so you only write your custom recipe.",
+    "technical": "Kubebuilder v4 scaffolds a `controller-runtime` Go manager with `kustomize` deployment overlays, `controller-gen` manifest hooks, `envtest` integration harnesses, and a standard `Group/Version/Kind` (`GVK`) layout under `api/<version>/` and `internal/controller/`.",
+    "refs": [
+      { "label": "Kubebuilder Book: Quick Start", "url": "https://book.kubebuilder.io/quick-start" },
+      { "label": "Kubebuilder: Project Layout", "url": "https://book.kubebuilder.io/cronjob-tutorial/basic-project" },
+      { "label": "Kubernetes: Operator Pattern", "url": "https://kubernetes.io/docs/concepts/extend-kubernetes/operator/" }
+    ],
+    "flow": [
+      { "title": "kubebuilder init", "sub": "Scaffolds go.mod, cmd/main.go & Makefile" },
+      { "title": "kubebuilder create api", "sub": "Generates api/v1alpha1/*_types.go & controller" },
+      { "title": "config/ Overlays", "sub": "Kustomize YAML for CRD, RBAC & Manager" },
+      { "title": "make run", "sub": "Connects Manager to ~/.kube/config" }
+    ],
+    "codeTitle": "cmd/main.go (Manager Bootstrap)",
+    "codeLang": "go",
+    "code": "mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(), ctrl.Options{\n    Scheme: scheme,\n})\nif err := (&controller.WebsiteReconciler{\n    Client: mgr.GetClient(),\n    Scheme: mgr.GetScheme(),\n}).SetupWithManager(mgr); err != nil {\n    os.Exit(1)\n}\nmgr.Start(ctrl.SetupSignalHandler())",
+    "lineByLine": [
+      { "token": "ctrl.GetConfigOrDie()", "desc": "Loads `~/.kube/config` locally or the mounted in-cluster ServiceAccount token automatically." },
+      { "token": "ctrl.NewManager(...)", "desc": "Creates shared informer caches, client connections, and health/metrics endpoints." },
+      { "token": "SetupWithManager(mgr)", "desc": "Registers `WebsiteReconciler` to watch `Website` resources via the manager's cache." },
+      { "token": "mgr.Start(...)", "desc": "Syncs caches cleanly and blocks until `SIGINT` / `SIGTERM` shuts down worker goroutines." }
+    ],
+    "cmdExample": {
+      "cmd": "kubebuilder init --domain klu.edu --repo example.com/website-operator && kubebuilder create api --group web --version v1alpha1 --kind Website --resource --controller",
+      "output": "Next: define a type for your API\nEditing api/v1alpha1/website_types.go and internal/controller/website_controller.go\nmake manifests"
+    },
+    "exercise": {
+      "prompt": "Initialize a scratch operator under `/tmp/demo-op` with domain `example.io` and kind `App`, then inspect `PROJECT` and `api/v1alpha1/app_types.go` (Real Cluster / Local Go CLI).",
+      "solution": "mkdir -p /tmp/demo-op && cd /tmp/demo-op && kubebuilder init --domain example.io --repo example.com/demo-op && kubebuilder create api --group apps --version v1alpha1 --kind App --resource --controller && cat PROJECT"
+    },
+    "errors": [
+      { "sym": "failed to initialize project: directory is not empty", "fix": "Run `kubebuilder init` in an empty folder or skip `init` when using an existing repo project like `Lab_5/InLab/website-operator`." },
+      { "sym": "kubebuilder: command not found", "fix": "Verify `/usr/local/bin/kubebuilder` is installed and on `$PATH` (check the Install page)." }
+    ],
+    "quiz": {
+      "q": "Which directory in a Kubebuilder v4 project holds your CRD Go struct definitions (`*Spec` and `*Status`)?",
+      "options": [ "config/rbac/", "api/v1alpha1/", "cmd/main.go" ],
+      "answer": 1,
+      "explain": "API schemas live in `api/<version>/` (such as `api/v1alpha1/website_types.go`), while controller loops live in `internal/controller/`."
+    }
+  },
+  "makefile": {
+    "badge": "Act 4 · Chapter 2",
+    "beginner": "Editing a Go struct comment tag does not magically update YAML files. Think of the `Makefile` as the build conveyor belt: `make manifests` compiles your Go `+kubebuilder:` comments into real Kubernetes YAML, `make generate` updates Go `DeepCopy()` methods, and `make install` pushes those CRDs to your cluster.",
+    "technical": "Kubebuilder's `Makefile` downloads version-pinned `controller-gen` and `kustomize` into local `bin/`. `make manifests` invokes `controller-gen crd rbac:roleName=manager-role paths=\"./...\"`; `make generate` runs `object:headerFile` to keep `runtime.Object` methods valid in `zz_generated.deepcopy.go`.",
+    "refs": [
+      { "label": "Kubebuilder: Generating CRDs & DeepCopy", "url": "https://book.kubebuilder.io/reference/generating-crd" },
+      { "label": "Kubebuilder: controller-gen Markers", "url": "https://book.kubebuilder.io/reference/markers" },
+      { "label": "Kubernetes: Custom Resource Versioning", "url": "https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definition-versioning/" }
+    ],
+    "flow": [
+      { "title": "Edit *_types.go", "sub": "Change Spec/Status or +kubebuilder tags" },
+      { "title": "make generate", "sub": "Emits zz_generated.deepcopy.go" },
+      { "title": "make manifests", "sub": "Emits config/crd/bases/*.yaml & rbac" },
+      { "title": "make install", "sub": "Applies CRD via kustomize & kubectl" }
+    ],
+    "codeTitle": "Makefile (Core Generation Targets)",
+    "codeLang": "bash",
+    "code": "manifests: controller-gen ## Generate WebhookConfiguration, ClusterRole and CustomResourceDefinition objects.\n\t$(CONTROLLER_GEN) rbac:roleName=manager-role crd webhook paths=\"./...\" output:crd:artifacts:config=config/crd/bases\n\ngenerate: controller-gen ## Generate code containing DeepCopy, DeepCopyInto, and DeepCopyObject method implementations.\n\t$(CONTROLLER_GEN) object:headerFile=\"hack/boilerplate.go.txt\" paths=\"./...\"\n\ninstall: manifests kustomize ## Install CRDs into the K8s cluster specified in ~/.kube/config.\n\t$(KUSTOMIZE) build config/crd | kubectl apply -f -",
+    "lineByLine": [
+      { "token": "rbac:roleName=manager-role", "desc": "Reads `+kubebuilder:rbac` comments in controllers and generates `config/rbac/role.yaml`." },
+      { "token": "output:crd:artifacts:config=config/crd/bases", "desc": "Writes the generated `CustomResourceDefinition` YAML files into `config/crd/bases/`." },
+      { "token": "object:headerFile=...", "desc": "Generates `DeepCopy()`, `DeepCopyInto()`, and `DeepCopyObject()` in `zz_generated.deepcopy.go`." },
+      { "token": "$(KUSTOMIZE) build config/crd | kubectl apply -f -", "desc": "Assembles the CRD kustomize base and installs it into the current cluster." }
+    ],
+    "cmdExample": {
+      "cmd": "make manifests generate && make install",
+      "output": "controller-gen rbac:roleName=manager-role crd webhook paths=\"./...\" output:crd:artifacts:config=config/crd/bases\ncontroller-gen object:headerFile=\"hack/boilerplate.go.txt\" paths=\"./...\"\ncustomresourcedefinition.apiextensions.k8s.io/websites.web.klu.edu configured"
+    },
+    "exercise": {
+      "prompt": "Add a `+kubebuilder:validation:MaxLength=64` tag to a field in `website_types.go`, regenerate manifests, and confirm the OpenAPI schema updates in `config/crd/bases/` (Real Cluster / Local Go CLI).",
+      "solution": "make manifests generate && grep -n -C 2 maxLength config/crd/bases/web.klu.edu_websites.yaml"
+    },
+    "errors": [
+      { "sym": "does not implement runtime.Object (missing method DeepCopyObject)", "fix": "You added a new struct or field in `api/` without running `make generate`." },
+      { "sym": "cluster rejects valid field after editing *_types.go", "fix": "Run `make manifests && make install`; local Go code changes don't update the cluster's CRD YAML automatically." }
+    ],
+    "quiz": {
+      "q": "Which Makefile target compiles `+kubebuilder:validation` tags into `config/crd/bases/*.yaml`?",
+      "options": [ "make generate", "make manifests", "make run" ],
+      "answer": 1,
+      "explain": "`make manifests` runs `controller-gen` to emit CRD, RBAC, and webhook YAML; `make generate` updates Go `DeepCopy` code."
+    }
+  },
+  "reconcile": {
+    "badge": "Act 4 · Chapter 3",
+    "beginner": "A `Reconcile()` function acts like a thermostat: it does NOT care what event knocked the room out of balance (Pod deleted, Deployment edited, controller restarted). Every time it wakes up with `req.NamespacedName`, it reads the current desired `spec`, inspects what exists right now, and nudges actual state to match.",
+    "technical": "`controller-runtime` feeds deduplicated `ctrl.Request` keys from SharedInformer watches (`For` and `Owns`) into a rate-limiting workqueue. Reconcile fetches the primary CR (`r.Get`), returns early if `apierrors.IsNotFound(err)`, enforces idempotent child state via `controllerutil.CreateOrUpdate`, and returns `ctrl.Result{}, nil` or `RequeueAfter`.",
+    "refs": [
+      { "label": "pkg.go.dev: controller-runtime reconcile", "url": "https://pkg.go.dev/sigs.k8s.io/controller-runtime/pkg/reconcile" },
+      { "label": "Kubebuilder: Implementing a Controller", "url": "https://book.kubebuilder.io/cronjob-tutorial/controller-implementation" },
+      { "label": "pkg.go.dev: controllerutil.CreateOrUpdate", "url": "https://pkg.go.dev/sigs.k8s.io/controller-runtime/pkg/controller/controllerutil" }
+    ],
+    "flow": [
+      { "title": "Watch Trigger", "sub": "For(&Website{}) or Owns(&Deployment{})" },
+      { "title": "r.Get(ctx, req)", "sub": "Reads Website from local informer cache" },
+      { "title": "CreateOrUpdate", "sub": "Mutates Deployment/Service idempotently" },
+      { "title": "ctrl.Result", "sub": "nil = done; err = exponential backoff" }
+    ],
+    "codeTitle": "internal/controller/website_controller.go",
+    "codeLang": "go",
+    "code": "func (r *WebsiteReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {\n    log := logf.FromContext(ctx)\n    var site webv1alpha1.Website\n    if err := r.Get(ctx, req.NamespacedName, &site); err != nil {\n        return ctrl.Result{}, client.IgnoreNotFound(err)\n    }\n    log.Info(\"Reconciling Website\", \"name\", site.Name, \"replicas\", site.Spec.Replicas)\n    return ctrl.Result{}, nil\n}\n\nfunc (r *WebsiteReconciler) SetupWithManager(mgr ctrl.Manager) error {\n    return ctrl.NewControllerManagedBy(mgr).\n        For(&webv1alpha1.Website{}).\n        Owns(&appsv1.Deployment{}).\n        Complete(r)\n}",
+    "lineByLine": [
+      { "token": "r.Get(ctx, req.NamespacedName, &site)", "desc": "Fetches the latest cached `Website` object from `controller-runtime`'s informer cache." },
+      { "token": "client.IgnoreNotFound(err)", "desc": "Returns `nil` when the object was already deleted so the queue drops the key cleanly." },
+      { "token": "ctrl.Result{}, nil", "desc": "Tells the workqueue reconciliation succeeded; use `RequeueAfter` only for timed polls." },
+      { "token": ".Owns(&appsv1.Deployment{})", "desc": "Automatically re-queues the parent `Website` whenever its owned `Deployment` changes or drifts." }
+    ],
+    "cmdExample": {
+      "cmd": "make run",
+      "output": "INFO\tStarting Controller\t{\"controller\": \"website\"}\nINFO\tStarting workers\t{\"worker count\": 1}\nINFO\tReconciling Website\t{\"name\": \"home\", \"replicas\": 2}"
+    },
+    "exercise": {
+      "prompt": "With `make run` active in Terminal 1, change `spec.replicas` from `2` to `3` in `website-valid.yaml`, apply it in Terminal 2, and observe the new `Reconcile()` log (Real Cluster).",
+      "solution": "kubectl patch website home --type=merge -p '{\"spec\":{\"replicas\":3}}'"
+    },
+    "errors": [
+      { "sym": "Reapplying the same YAML prints no Reconcile log", "fix": "Kubernetes compares `resourceVersion` and `spec`; edit a field like `spec.message` or `spec.replicas` to trigger an `Update` event." },
+      { "sym": "Operation cannot be fulfilled: the object has been modified", "fix": "Optimistic concurrency conflict (409). Return `err` so the rate-limited workqueue retries with a fresh cache snapshot." }
+    ],
+    "quiz": {
+      "q": "Why should `Reconcile()` return `client.IgnoreNotFound(err)` when `r.Get()` gets a `NotFound` error?",
+      "options": [ "To crash the manager pod immediately", "Because a deleted object needs no further retries when OwnerRefs/finalizers handle teardown", "To force an infinite requeue every millisecond" ],
+      "answer": 1,
+      "explain": "Returning an error makes `controller-runtime` requeue with backoff; `IgnoreNotFound` prevents futile retries for already-deleted objects."
+    }
+  },
+  "crd": {
+    "badge": "Act 4 · Chapter 4",
+    "beginner": "Think of built-in Kubernetes kinds (`Deployment`, `Service`, `ConfigMap`) as factory words in Kubernetes' dictionary. A **Custom ResourceDefinition (CRD)** teaches `kube-apiserver` a brand-new word (like `Website`) plus strict grammar rules (OpenAPI validation) so bad YAML gets rejected at the door.",
+    "technical": "A CRD (`apiextensions.k8s.io/v1`) registers a `group`, `version`, `scope` (`Namespaced` or `Cluster`), `names`, `subresources`, and an `openAPIV3Schema`. `kube-apiserver` validates incoming Custom Resources synchronously against that schema and CEL `XValidation` rules before writing protobuf/JSON to `etcd`.",
+    "refs": [
+      { "label": "Kubernetes: Custom Resources & CRDs", "url": "https://kubernetes.io/docs/concepts/extend-kubernetes/api-extension/custom-resources/" },
+      { "label": "Kubernetes: CRD Validation & CEL", "url": "https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definitions/#validation" },
+      { "label": "Kubebuilder: Validation Markers", "url": "https://book.kubebuilder.io/reference/markers/crd-validation" }
+    ],
+    "flow": [
+      { "title": "kubectl apply CR", "sub": "Sends Website YAML to API server" },
+      { "title": "OpenAPI v3 Schema", "sub": "Checks MinLength, Range & types" },
+      { "title": "Rejected (422 Invalid)", "sub": "Bad replicas or empty message blocked" },
+      { "title": "Stored in etcd", "sub": "Saved under /registry/web.klu.edu" }
+    ],
+    "codeTitle": "api/v1alpha1/website_types.go + Sample CR",
+    "codeLang": "go",
+    "code": "type WebsiteSpec struct {\n    // +kubebuilder:validation:MinLength=1\n    Message string `json:\"message\"`\n\n    // +kubebuilder:validation:Minimum=1\n    // +kubebuilder:validation:Maximum=5\n    Replicas int32 `json:\"replicas\"`\n}\n\n// +kubebuilder:object:root=true\n// +kubebuilder:subresource:status\n// +kubebuilder:printcolumn:name=\"Replicas\",type=integer,JSONPath=`.spec.replicas`\ntype Website struct {\n    metav1.TypeMeta   `json:\",inline\"`\n    metav1.ObjectMeta `json:\"metadata,omitempty\"`\n    Spec              WebsiteSpec   `json:\"spec\"`\n    Status            WebsiteStatus `json:\"status,omitempty\"`\n}",
+    "lineByLine": [
+      { "token": "+kubebuilder:validation:MinLength=1", "desc": "Compiles into OpenAPI `minLength: 1` so empty strings like `message: \"\"` fail at `kube-apiserver`." },
+      { "token": "+kubebuilder:validation:Minimum=1 / Maximum=5", "desc": "Restricts `spec.replicas` between 1 and 5 without writing webhook code." },
+      { "token": "+kubebuilder:subresource:status", "desc": "Separates `/status` HTTP writes from `spec` edits so status updates never bump `metadata.generation`." },
+      { "token": "+kubebuilder:printcolumn", "desc": "Adds custom columns to `kubectl get websites` output." }
+    ],
+    "cmdExample": {
+      "cmd": "kubectl apply -f website-invalid-replicas.yaml",
+      "output": "The Website \"invalid-replicas\" is invalid: spec.replicas: Invalid value: 9: spec.replicas in body should be less than or equal to 5"
+    },
+    "exercise": {
+      "prompt": "Apply a valid `Website` (`replicas: 2`) and inspect the live OpenAPI docs registered in `kube-apiserver` using `kubectl explain` (Real Cluster).",
+      "solution": "kubectl apply -f website-valid.yaml && kubectl explain website.spec.replicas"
+    },
+    "errors": [
+      { "sym": "no matches for kind \"Website\" in version \"web.klu.edu/v1alpha1\"", "fix": "The CRD is not installed in this cluster yet. Run `make install` or apply `config/crd/bases/web.klu.edu_websites.yaml`." },
+      { "sym": "spec.replicas: Invalid value: 9", "fix": "Working as designed: OpenAPI schema enforces `Maximum=5`. Set `replicas` between `1` and `5`." }
+    ],
+    "quiz": {
+      "q": "Where is OpenAPI CRD schema validation (`Minimum`, `MaxLength`) enforced?",
+      "options": [ "Inside Reconcile() after saving to etcd", "Synchronously inside kube-apiserver before etcd persistence", "Inside kubelet on worker nodes" ],
+      "answer": 1,
+      "explain": "`kube-apiserver` checks the OpenAPI v3 schema on admission and rejects invalid objects before `etcd` or `Reconcile()` ever sees them."
+    }
+  },
+  "rbac": {
+    "badge": "Act 4 · Chapter 5",
+    "beginner": "An Operator is a program running inside your cluster, so it needs an ID card (`ServiceAccount`) and explicit permissions (`Role` / `ClusterRole` bound via `RoleBinding` / `ClusterRoleBinding`). If your controller tries to create a Deployment without RBAC permission, Kubernetes returns `403 Forbidden`.",
+    "technical": "Instead of hand-editing verbose RBAC YAML, Kubebuilder uses `// +kubebuilder:rbac` markers directly above `Reconcile()` so `controller-gen` keeps least-privilege `ClusterRole` rules (`config/rbac/role.yaml`) synchronized with the resources your Go code actually touches.",
+    "refs": [
+      { "label": "Kubernetes: Using RBAC Authorization", "url": "https://kubernetes.io/docs/reference/access-authn-authz/rbac/" },
+      { "label": "Kubebuilder: RBAC Markers", "url": "https://book.kubebuilder.io/reference/markers/rbac" },
+      { "label": "Kubernetes: Configure Service Accounts", "url": "https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/" }
+    ],
+    "flow": [
+      { "title": "ServiceAccount", "sub": "Mounted JWT identity in manager Pod" },
+      { "title": "ClusterRole / Role", "sub": "Lists apiGroups, resources & verbs" },
+      { "title": "ClusterRoleBinding", "sub": "Binds Role permissions to ServiceAccount" },
+      { "title": "API Server AuthZ", "sub": "Allows get/list/watch/create or returns 403" }
+    ],
+    "codeTitle": "RBAC Markers (Go) + Generated ClusterRole (YAML)",
+    "codeLang": "yaml",
+    "code": "# In internal/controller/website_controller.go:\n# // +kubebuilder:rbac:groups=web.klu.edu,resources=websites,verbs=get;list;watch;create;update;patch;delete\n# // +kubebuilder:rbac:groups=apps,resources=deployments,verbs=get;list;watch;create;update;patch;delete\n# // +kubebuilder:rbac:groups=\"\",resources=services;configmaps,verbs=get;list;watch;create;update;patch;delete\n\napiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRole\nmetadata:\n  name: website-operator-manager-role\nrules:\n  - apiGroups: [\"web.klu.edu\"]\n    resources: [\"websites\"]\n    verbs: [\"get\", \"list\", \"watch\", \"create\", \"update\", \"patch\", \"delete\"]\n  - apiGroups: [\"apps\"]\n    resources: [\"deployments\"]\n    verbs: [\"get\", \"list\", \"watch\", \"create\", \"update\", \"patch\", \"delete\"]\n  - apiGroups: [\"\"]\n    resources: [\"services\", \"configmaps\"]\n    verbs: [\"get\", \"list\", \"watch\", \"create\", \"update\", \"patch\", \"delete\"]",
+    "lineByLine": [
+      { "token": "apiGroups: [\"\"]", "desc": "The empty string `\"\"` selects the core API group (`pods`, `services`, `configmaps`, `secrets`)." },
+      { "token": "verbs: [\"get\", \"list\", \"watch\", ...]", "desc": "Informer caches require `get`, `list`, and `watch`; creating child resources adds `create`, `update`, and `patch`." },
+      { "token": "Role vs ClusterRole", "desc": "`Role` + `RoleBinding` apply to one namespace; `ClusterRole` + `ClusterRoleBinding` cover all namespaces." },
+      { "token": "controller-manager ServiceAccount", "desc": "In-cluster Pods authenticate via their mounted ServiceAccount token; `make run` bypasses RBAC by using local admin kubeconfig." }
+    ],
+    "cmdExample": {
+      "cmd": "kubectl auth can-i create deployments --as=system:serviceaccount:website-operator-system:website-operator-controller-manager",
+      "output": "yes"
+    },
+    "exercise": {
+      "prompt": "Add a `+kubebuilder:rbac` marker for core `configmaps`, run `make manifests`, and test permissions with `kubectl auth can-i` (Real Cluster / Local CLI).",
+      "solution": "make manifests && cat config/rbac/role.yaml"
+    },
+    "errors": [
+      { "sym": "User \"system:serviceaccount:...\" cannot create resource \"deployments\"", "fix": "Your in-cluster Pod works under `make run` (cluster-admin) but lacks RBAC. Add `+kubebuilder:rbac:groups=apps,resources=deployments,verbs=...` and run `make manifests deploy`." },
+      { "sym": "Failed to watch *v1.ConfigMap: forbidden", "fix": "Informers need `list` and `watch` verbs in addition to `get`." }
+    ],
+    "quiz": {
+      "q": "Why might an Operator succeed locally with `make run` but fail with `403 Forbidden` when deployed inside the cluster?",
+      "options": [ "`make run` uses your admin `~/.kube/config`, while the in-cluster Pod uses its RBAC-restricted ServiceAccount", "Clusters disable CRDs in production", "`go run` bypasses OpenAPI schemas" ],
+      "answer": 0,
+      "explain": "Local `make run` uses cluster-admin credentials; deployed controllers rely strictly on the ServiceAccount's `Role`/`ClusterRole`."
+    }
+  },
+  "op-config": {
+    "badge": "Act 4 · Chapter 6",
+    "beginner": "Hardcoding HTML or feature flags inside a container image forces a slow Docker rebuild for every text change. Instead, an Operator builds a `ConfigMap` from your CR (`website.Spec.Message`), mounts it at `/usr/share/nginx/html` (or injects `envFrom`), and keeps the Deployment in sync automatically.",
+    "technical": "When an Operator reconciles a `ConfigMap` alongside a `Deployment`, Kubernetes mounts ConfigMap keys as environment variables (`envFrom.configMapRef`) or volume files (`volumes[].configMap`). Note that `envFrom` does not hot-reload already running processes; Operators hash `ConfigMap.Data` into a Pod template annotation (`checksum/config`) to trigger a rolling update automatically.",
+    "refs": [
+      { "label": "Kubernetes: Configure a Pod to Use a ConfigMap", "url": "https://kubernetes.io/docs/tasks/configure-pod-container/configure-pod-configmap/" },
+      { "label": "Kubernetes: ConfigMaps Concept", "url": "https://kubernetes.io/docs/concepts/configuration/configmap/" },
+      { "label": "pkg.go.dev: controllerutil.CreateOrUpdate", "url": "https://pkg.go.dev/sigs.k8s.io/controller-runtime/pkg/controller/controllerutil" }
+    ],
+    "flow": [
+      { "title": "Website.Spec.Message", "sub": "Reads message from Custom Resource" },
+      { "title": "Reconcile ConfigMap", "sub": "Writes index.html key via CreateOrUpdate" },
+      { "title": "Volume Mount / envFrom", "sub": "Injects ConfigMap into nginx Pod spec" },
+      { "title": "Hash Annotation", "sub": "Triggers rolling update on config edit" }
+    ],
+    "codeTitle": "ConfigMap Reconciliation (Go) & Pod Volume Mount (YAML)",
+    "codeLang": "go",
+    "code": "cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: site.Name + \"-html\", Namespace: site.Namespace}}\n_, err := controllerutil.CreateOrUpdate(ctx, r.Client, cm, func() error {\n    cm.Data = map[string]string{\n        \"index.html\": fmt.Sprintf(\"<h1>%s</h1>\\n\", site.Spec.Message),\n    }\n    return ctrl.SetControllerReference(&site, cm, r.Scheme)\n})\n\n// Mounted in Deployment PodSpec:\n// volumes: [{ Name: \"web-html\", ConfigMap: { Name: site.Name + \"-html\" } }]\n// volumeMounts: [{ Name: \"web-html\", MountPath: \"/usr/share/nginx/html\" }]",
+    "lineByLine": [
+      { "token": "controllerutil.CreateOrUpdate", "desc": "Creates the ConfigMap if absent, or fetches and mutates `cm.Data` if already present." },
+      { "token": "cm.Data[\"index.html\"]", "desc": "Turns `Website.Spec.Message` directly into the `index.html` file served by nginx." },
+      { "token": "MountPath: \"/usr/share/nginx/html\"", "desc": "Mounts the ConfigMap as a read-only directory inside the container so nginx serves it immediately." },
+      { "token": "SetControllerReference(&site, cm, ...)", "desc": "Attaches `ownerReferences` so Kubernetes deletes the ConfigMap when the parent `Website` is deleted." }
+    ],
+    "cmdExample": {
+      "cmd": "kubectl get configmap home-html -o jsonpath='{.data.index\\.html}'",
+      "output": "<h1>Welcome to KL University</h1>"
+    },
+    "exercise": {
+      "prompt": "Compare how `envFrom` vs `volumeMounts` behaves when a ConfigMap changes on disk inside a running Pod (Real Cluster).",
+      "solution": "kubectl create configmap demo-cfg --from-literal=GREETING=hi && kubectl run test-cfg --image=nginx:1.27 --restart=Never --dry-run=client -o yaml"
+    },
+    "errors": [
+      { "sym": "MountVolume.SetUp failed for volume \"web-html\": configmap not found", "fix": "Ensure the Operator creates the ConfigMap before (or alongside) creating the Deployment, and both share the exact same name and namespace." },
+      { "sym": "Updated env var inside ConfigMap isn't visible in running Pod", "fix": "Kubernetes updates mounted volume files after kubelet sync (~60s), NOT environment variables. Annotate the Pod template with a SHA-256 hash of `cm.Data` to trigger a new ReplicaSet rollout." }
+    ],
+    "quiz": {
+      "q": "Why do production Operators add a config checksum annotation onto `Deployment.Spec.Template.Annotations`?",
+      "options": [ "To bypass RBAC checks", "To trigger a rolling Pod restart whenever ConfigMap data changes", "To encrypt ConfigMap values in etcd" ],
+      "answer": 1,
+      "explain": "Changing a Pod template annotation causes the Deployment controller to roll out new Pods with the updated configuration (critical when using `envFrom`)."
+    }
+  },
+  "capstone": {
+    "badge": "Act 4 · Chapter 7 (Capstone)",
+    "beginner": "Now everything snaps together into one complete **WebApp / Website Operator**: a student applies a single 7-line `Website` YAML (`message` + `replicas`), and your Go Operator creates the `ConfigMap` (HTML), `Deployment` (nginx Pods), and `Service`, attaches `OwnerReferences`, writes `Status.Conditions`, and deploys cleanly with least-privilege RBAC.",
+    "technical": "The capstone reconciler combines `controllerutil.CreateOrUpdate` across three child objects (`ConfigMap`, `Deployment`, `Service`), binds `SetControllerReference` so garbage collection cascades on deletion, watches all three via `Owns(...)`, computes a deterministic `hash/fnv` / SHA annotation on config drift, and updates `Website.Status.Conditions` via `r.Status().Update()`.",
+    "refs": [
+      { "label": "Kubebuilder Tutorial: Complete CronJob", "url": "https://book.kubebuilder.io/cronjob-tutorial/cronjob-tutorial" },
+      { "label": "controller-runtime: Complete Example", "url": "https://pkg.go.dev/sigs.k8s.io/controller-runtime#section-readme" },
+      { "label": "Kubernetes: OwnerReferences & Garbage Collection", "url": "https://kubernetes.io/docs/concepts/architecture/garbage-collection/" }
+    ],
+    "flow": [
+      { "title": "Website CR Applied", "sub": "Validated by OpenAPI CRD (1..5 replicas)" },
+      { "title": "ConfigMap + Deploy + Svc", "sub": "Created via CreateOrUpdate + OwnerRef" },
+      { "title": "Status Subresource", "sub": "Updates Available=True via r.Status()" },
+      { "title": "Cascading Cleanup", "sub": "kubectl delete website cleans all children" }
+    ],
+    "codeTitle": "Full Capstone WebsiteReconciler.Reconcile()",
+    "codeLang": "go",
+    "code": "// +kubebuilder:rbac:groups=web.klu.edu,resources=websites,verbs=get;list;watch;create;update;patch;delete\n// +kubebuilder:rbac:groups=web.klu.edu,resources=websites/status,verbs=get;update;patch\n// +kubebuilder:rbac:groups=apps,resources=deployments,verbs=get;list;watch;create;update;patch;delete\n// +kubebuilder:rbac:groups=\"\",resources=services;configmaps,verbs=get;list;watch;create;update;patch;delete\n\nfunc (r *WebsiteReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {\n    var site webv1alpha1.Website\n    if err := r.Get(ctx, req.NamespacedName, &site); err != nil {\n        return ctrl.Result{}, client.IgnoreNotFound(err)\n    }\n    // 1. Reconcile ConfigMap with site.Spec.Message + SetControllerReference\n    // 2. Reconcile Deployment (nginx:1.27, site.Spec.Replicas, mounted ConfigMap)\n    // 3. Reconcile ClusterIP Service targeting app=site.Name on port 80\n    meta.SetStatusCondition(&site.Status.Conditions, metav1.Condition{\n        Type: \"Available\", Status: metav1.ConditionTrue, Reason: \"Reconciled\",\n    })\n    if err := r.Status().Update(ctx, &site); err != nil {\n        return ctrl.Result{}, err\n    }\n    return ctrl.Result{}, nil\n}",
+    "lineByLine": [
+      { "token": "+kubebuilder:rbac:...websites/status", "desc": "Grants permission to call `r.Status().Update()` without touching `spec`." },
+      { "token": "CreateOrUpdate (ConfigMap + Deployment + Service)", "desc": "Ensures all 3 child Kubernetes objects match the parent `Website` spec idempotently." },
+      { "token": "meta.SetStatusCondition + r.Status().Update", "desc": "Records `Available=True` cleanly inside `status.conditions`." },
+      { "token": "Owns(&Deployment{}), Owns(&Service{}), Owns(&ConfigMap{})", "desc": "Self-heals if anyone deletes or breaks any owned child resource." }
+    ],
+    "cmdExample": {
+      "cmd": "kubectl apply -f website-valid.yaml && kubectl get website,deploy,svc,cm",
+      "output": "NAME                                  AGE\nwebsite.web.klu.edu/home              12s\n\nNAME                       READY   UP-TO-DATE   AVAILABLE\ndeployment.apps/home       2/2     2            2\n\nNAME           TYPE        CLUSTER-IP     PORT(S)\nservice/home   ClusterIP   10.96.48.101   80/TCP"
+    },
+    "exercise": {
+      "prompt": "Using your `Lab_5` cluster: apply `website-valid.yaml`, update `spec.message`, port-forward `service/home 8080:80` in a real cluster, then delete `website/home` and verify cascading garbage collection (Real Cluster).",
+      "solution": "kubectl delete deployment,service,configmap -l app=home --ignore-not-found && kubectl delete website home --ignore-not-found && make uninstall"
+    },
+    "errors": [
+      { "sym": "Deleting child Deployment didn't re-trigger Reconcile", "fix": "Verify `.Owns(&appsv1.Deployment{})` is registered in `SetupWithManager` AND `SetControllerReference` was set on the Deployment." },
+      { "sym": "Deleting Website leaves orphaned Deployment/Service behind", "fix": "Missing `ctrl.SetControllerReference(&site, obj, r.Scheme)` before saving child objects." }
+    ],
+    "quiz": {
+      "q": "Which two pieces work together so deleting a single `Website` CR automatically deletes its `Deployment`, `Service`, and `ConfigMap`?",
+      "options": [ "ConfigMap volumes + hostPort", "SetControllerReference (ownerReferences) + Kubernetes Garbage Collector", "kubectl taint + kube-scheduler" ],
+      "answer": 1,
+      "explain": "`ctrl.SetControllerReference` writes `metadata.ownerReferences` on child objects so the built-in Kubernetes garbage collector deletes them when the parent vanishes."
+    }
+  }
+}

@@ -7,6 +7,7 @@ import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { Marked } from 'marked';
 import hljs from 'highlight.js';
+import * as esbuild from 'esbuild';
 
 const SITE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(SITE_DIR, '..');
@@ -15,6 +16,7 @@ const OUT = path.join(REPO_ROOT, '_site');
 const course = readJson('data/course.json');
 const install = readJson('data/install.json');
 const commands = readJson('data/commands.json');
+const act4 = readJson('data/act4.json');
 const troubles = readJson('data/troubleshooting.json');
 const repo = detectRepo();
 
@@ -31,6 +33,16 @@ function main() {
   fs.rmSync(OUT, { recursive: true, force: true });
   fs.mkdirSync(path.join(OUT, 'labs'), { recursive: true });
   copyDir(path.join(SITE_DIR, 'assets'), path.join(OUT, 'assets'));
+
+  // Bundle React + Motion + GSAP islands into self-contained _site/assets/islands.js
+  esbuild.buildSync({
+    entryPoints: [path.join(SITE_DIR, 'islands', 'main.jsx')],
+    bundle: true,
+    minify: true,
+    format: 'iife',
+    target: 'es2020',
+    outfile: path.join(OUT, 'assets', 'islands.js'),
+  });
 
   const labs = discoverLabs();
   LABS = labs;
@@ -340,7 +352,13 @@ function inlineCode(s) {
 /* ------------------------------------------------------------ site map */
 
 // Lesson order, the way the tutorial reads from start to finish.
-const LESSON_ORDER = ['setup', 'cluster', 'deploy', 'scale', 'expose', 'config', 'inspect', 'ns', 'clean', 'helm', 'trace', 'go'];
+const ACT4_IDS = ['kubebuilder', 'makefile', 'reconcile', 'crd', 'rbac', 'op-config', 'capstone'];
+const LESSON_ORDER = [
+  'setup', 'cluster', 'deploy', 'expose',
+  'scale', 'config', 'inspect', 'ns',
+  'clean', 'helm', 'trace', 'go',
+  ...ACT4_IDS,
+];
 const lessonCat = (id) => commands.categories.find((c) => c.id === id);
 const lessonHref = (id) => `learn/${id}.html`;
 
@@ -356,6 +374,7 @@ function sideGroups(labs) {
     { title: 'Start here', items: [item('home', 'index.html', 'Home'), item('install', 'install.html', 'Install the tools'), item('learn-setup', lessonHref('setup'), lessonCat('setup').label)] },
     { title: 'Basics', items: ['cluster', 'deploy', 'scale', 'expose', 'config', 'inspect', 'ns', 'clean'].map((id) => item(`learn-${id}`, lessonHref(id), lessonCat(id).label)) },
     { title: 'Going further', items: ['helm', 'trace', 'go'].map((id) => item(`learn-${id}`, lessonHref(id), lessonCat(id).label)) },
+    { title: 'Operators (Act 4)', items: ACT4_IDS.map((id) => item(`learn-${id}`, lessonHref(id), lessonCat(id).label)) },
     { title: 'Chapters (Labs)', items: [item('labs', 'roadmap.html', 'All chapters'), ...labs.map((l) => item(`lab-${l.n}`, `labs/lab-${l.n}.html`, `Chapter ${l.n}`))] },
     { title: 'Reference', items: [item('commands', 'commands.html', 'All commands'), item('yaml', 'yaml.html', 'YAML guide & exercises'), item('stuck', 'troubleshooting.html', 'Fixes for common errors')] },
   ];
@@ -437,7 +456,15 @@ ${body}
   </div>
 </footer>
 <div class="lightbox" hidden><button class="lightbox-close" type="button" aria-label="Close screenshot">Close</button><p></p></div>
+<nav class="mob-nav" aria-label="Mobile navigation">
+  <a href="${root}index.html"${active === 'home' ? ' aria-current="page"' : ''}>Home</a>
+  <a href="${root}learn/setup.html"${topKey(active) === 'learn' ? ' aria-current="page"' : ''}>Tutorial</a>
+  <a href="${root}commands.html"${topKey(active) === 'commands' ? ' aria-current="page"' : ''}>Commands</a>
+  <a href="${root}yaml.html"${topKey(active) === 'yaml' ? ' aria-current="page"' : ''}>YAML</a>
+  <a href="${root}roadmap.html"${topKey(active) === 'labs' ? ' aria-current="page"' : ''}>Labs</a>
+</nav>
 <script src="${root}assets/app.js" defer></script>
+<script src="${root}assets/islands.js" defer></script>
 </body>
 </html>`;
 }
@@ -628,6 +655,7 @@ function renderHome(labs) {
     { id: 'act1', n: '01', name: 'Setup & Basics', sub: 'Tools, 3-node cluster, first app, networking', ids: ['setup', 'cluster', 'deploy', 'expose'] },
     { id: 'act2', n: '02', name: 'Scale, Config & Debug', sub: 'Replicas, secrets, logs, namespaces', ids: ['scale', 'config', 'inspect', 'ns'] },
     { id: 'act3', n: '03', name: 'Internals, Helm & Go', sub: 'Cleanup, charts, etcd trace, client-go', ids: ['clean', 'helm', 'trace', 'go'] },
+    { id: 'act4', n: '04', name: 'Operators & Extensibility', sub: 'Kubebuilder, Makefile, Reconcile, CRDs, RBAC, ConfigMaps, Capstone', ids: ACT4_IDS },
   ];
   let stepNum = 0;
   const lessonRow = (id) => {
@@ -641,7 +669,7 @@ function renderHome(labs) {
   const actTabs = groups.map((g, i) => `<button type="button" role="tab" id="tab-${g.id}" aria-controls="panel-${g.id}" aria-selected="${i === 0}" data-act-tab="${g.id}"><span class="act-idx">${g.n}</span><span><strong>${esc(g.name)}</strong><small>${esc(g.sub)}</small></span></button>`).join('');
   const actPanels = groups.map((g, i) => `<div class="act-panel" id="panel-${g.id}" role="tabpanel" aria-labelledby="tab-${g.id}"${i > 0 ? ' hidden' : ''}><ol class="ledger-list">${g.ids.map(lessonRow).join('')}</ol></div>`).join('');
 
-  const chapterCells = labs.map((l) => {
+  const chapterCells = labs.map((l, i) => {
     const s = l.session;
     const tools = (s ? s.tools : []).map((t) => `<span>${esc(t)}</span>`).join('');
     return `<article class="chap-cell">
@@ -676,14 +704,14 @@ function renderHome(labs) {
           <a class="key" href="commands.html">Explore all commands</a>
         </div>
         <div class="v2-stats" aria-label="Platform contents">
-          <span><strong>12</strong> lessons</span>
+          <span><strong>${LESSON_ORDER.length}</strong> lessons</span>
           <span><strong>${labs.length}</strong> lab chapters</span>
           <span><strong>${commands.commands.length}</strong> commands</span>
         </div>
       </div>
     </div>
 
-    <figure class="graphite v2-workbench" aria-label="Interactive Kubernetes cluster workbench">
+    <figure class="graphite v2-workbench" data-hero-island aria-label="Interactive Kubernetes cluster workbench">
       <div class="graphite-head">
         <div class="hero-tabs" role="tablist" aria-label="Cluster scenario">
           <button type="button" role="tab" data-hero-tab="boot" aria-selected="true">01 Boot cluster</button>
@@ -703,7 +731,7 @@ function renderHome(labs) {
 <section class="v2-sec" id="lessons">
   <div class="container">
     <div class="v2-sec-head">
-      <h2>Twelve lessons, three acts.</h2>
+      <h2>Nineteen lessons, four acts.</h2>
       <p class="lead">Pick an act or start at 01.</p>
     </div>
     <div class="acts-studio" data-switch>
@@ -719,7 +747,7 @@ function renderHome(labs) {
       <h2>Your first deployment, live.</h2>
       <p class="lead">Apply <code>web.yaml</code> to see Deployment, ReplicaSet, Pods and Service connect.</p>
     </div>
-    <div class="deploy-lab" data-deploy-sim>
+    <div class="deploy-lab" data-deploy-sim data-deploy-island>
       <div class="deploy-left">
         <div class="actions">
           <button class="key key--primary" type="button" data-sim-apply>Apply web.yaml</button>
@@ -836,7 +864,51 @@ function lessonLab(id) {
       <p class="sim-out" data-sim-out>Run <code>kubectl get pods</code> first, then pick the status you see above.</p>
     </section>`;
   }
+  if (ACT4_IDS.includes(id)) {
+    return `<div data-operator-island data-operator-stage="${id}"></div>`;
+  }
   return '';
+}
+
+function renderAct4Module(id) {
+  const m = act4[id];
+  if (!m) return '';
+  const flowHtml = `<section class="flow-box" aria-label="Architecture workflow"><p class="flow-title">Architecture &amp; Lifecycle</p><div class="flow-track">${m.flow.map((f, i) => `
+    <div class="flow-step" style="--i:${i}"><div><strong>${esc(f.title)}</strong><span>${esc(f.sub)}</span></div></div>${i < m.flow.length - 1 ? '<svg class="flow-arrow" viewBox="0 0 28 16" aria-hidden="true"><path d="M2 8 H22 M17 3 L23 8 L17 13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>' : ''}`).join('')}</div></section>`;
+
+  const refsCard = `<div class="set-group"><p class="set-group-lbl">Official Docs &amp; References</p><div class="set-card">${m.refs.map((r) => `<a class="set-row" href="${escAttr(r.url)}" target="_blank" rel="noopener"><span><strong>${esc(r.label)}</strong><small>${esc(r.url.replace(/^https?:\/\//, ''))}</small></span><span class="set-chev" aria-hidden="true">↗</span></a>`).join('')}</div></div>`;
+
+  const linesHtml = `<details class="cmd-parts" open><summary>Line-by-line explanation</summary><dl class="parts-list">${m.lineByLine.map((l) => `<div class="part-row"><dt><code>${esc(l.token)}</code></dt><dd>${inlineCode(l.desc)}</dd></div>`).join('')}</dl></details>`;
+
+  const errCard = `<div class="set-group"><p class="set-group-lbl">Common Errors &amp; Fixes</p><div class="set-card">${m.errors.map((e) => `<div class="set-row set-row--static"><span><code>${esc(e.sym)}</code><small>${inlineCode(e.fix)}</small></span></div>`).join('')}</div></div>`;
+
+  const quizHtml = `<section class="sim-box" data-act4-quiz data-answer="${m.quiz.answer}" aria-label="Knowledge check quiz">
+    <div class="sim-head"><strong>Knowledge Check</strong><span class="sim-state" data-q-status>Pick one answer</span></div>
+    <p class="quiz-q">${inlineCode(m.quiz.q)}</p>
+    <div class="sim-controls">${m.quiz.options.map((opt, idx) => `<button type="button" class="key" data-q-opt="${idx}">${inlineCode(opt)}</button>`).join('')}</div>
+    <p class="finding" data-q-explain hidden>${inlineCode(m.quiz.explain)}</p>
+  </section>`;
+
+  return `
+  <section class="act4-deep">
+    <div class="set-group"><p class="set-group-lbl">Concept Guide</p>
+      <div class="set-card">
+        <div class="set-row set-row--static"><span><strong>Beginner view</strong><small>${inlineCode(m.beginner)}</small></span></div>
+        <div class="set-row set-row--static"><span><strong>Technical architecture</strong><small>${inlineCode(m.technical)}</small></span></div>
+      </div>
+    </div>
+    ${flowHtml}
+    ${refsCard}
+    <h2>Code Example &amp; Line-by-Line Guide</h2>
+    ${codeBlock(m.code, m.codeLang, m.codeTitle)}
+    ${linesHtml}
+    <h2>Practical Command &amp; Expected Output</h2>
+    <figure class="example"><figcaption>Run on your kind cluster (Real Cluster)</figcaption>${codeBlock(m.cmdExample.cmd, 'bash')}<p class="out-label">Expected output</p>${codeBlock(m.cmdExample.output, 'text', 'output')}</figure>
+    <h2>Hands-On Exercise</h2>
+    <div class="story-box"><p>${inlineCode(m.exercise.prompt)}</p><details class="cmd-parts"><summary>Show solution commands</summary><div style="padding:var(--space-sm)">${codeBlock(m.exercise.solution, 'bash')}</div></details></div>
+    ${errCard}
+    ${quizHtml}
+  </section>`;
 }
 
 function renderLesson(id) {
@@ -852,6 +924,7 @@ function renderLesson(id) {
   ${inShortHtml}
   ${lessonStory(c.story)}
   ${lessonLab(id)}
+  ${ACT4_IDS.includes(id) ? renderAct4Module(id) : ''}
   ${shellSwitch()}
   <h2>Commands</h2>
   ${items.map((x) => exampleBox(x, '../')).join('')}

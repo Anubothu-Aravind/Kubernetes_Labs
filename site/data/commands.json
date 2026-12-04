@@ -217,6 +217,153 @@
       "line": "Delete what you made.",
       "intro": "Delete what you made so the next exercise starts clean.",
       "recipes": []
+    },
+    {
+      "id": "kubebuilder",
+      "label": "Kubebuilder Fundamentals",
+      "advanced": true,
+      "time": "~7 min estimate",
+      "inShort": [
+        "kubebuilder scaffolds PROJECT, Makefile, cmd/main.go, api/, and internal/controller/.",
+        "api/<version>/ holds Go CRD structs; internal/controller/ holds Reconcile loops.",
+        "Follow official Kubebuilder & controller-runtime conventions."
+      ],
+      "line": "Initialize Operator projects and directory structure cleanly.",
+      "intro": "Scaffold a production-ready Go Operator with kubebuilder v4, explore every generated directory, and wire your Manager to kube-apiserver.",
+      "story": {
+        "beat": "Act 4 · Chapter 1: Kubebuilder Fundamentals",
+        "hook": "Teammate: \"Hand-writing informers and workqueues in client-go took 200 lines; how do teams build real Kubernetes Operators fast?\"",
+        "break": "Raw client-go requires boilerplate cache syncing, scheme registration, leader election, and metrics setup for every resource.",
+        "fix": "Run kubebuilder init and kubebuilder create api so controller-runtime handles the scaffolding automatically.",
+        "verify": "Inspect PROJECT, api/v1alpha1/, internal/controller/, and start mgr.Start() via make run."
+      },
+      "recipes": []
+    },
+    {
+      "id": "makefile",
+      "label": "Makefile & Code Generation",
+      "advanced": true,
+      "time": "~6 min estimate",
+      "inShort": [
+        "make manifests compiles +kubebuilder tags into CRD and RBAC YAML.",
+        "make generate emits DeepCopy() and DeepCopyObject() in zz_generated.deepcopy.go.",
+        "make install applies your CRDs into the active kind cluster."
+      ],
+      "line": "Run controller-gen and kustomize targets reliably.",
+      "intro": "Understand every Makefile target that keeps Go struct tags, generated DeepCopy methods, CRD YAML, and RBAC ClusterRoles in sync.",
+      "story": {
+        "beat": "Act 4 · Chapter 2: Makefile & Code Generation",
+        "hook": "Teammate: \"I added validation comments in Go, so why did kubectl apply still accept replicas: 99?\"",
+        "break": "Editing Go markers does nothing to the live cluster until controller-gen regenerates YAML and make install applies it.",
+        "fix": "Run make manifests generate && make install after every edit to api/ or +kubebuilder:rbac markers.",
+        "verify": "Check updated rules inside config/crd/bases/ and confirm kube-apiserver enforces them."
+      },
+      "recipes": []
+    },
+    {
+      "id": "reconcile",
+      "label": "The Reconcile() Function",
+      "advanced": true,
+      "time": "~8 min estimate",
+      "inShort": [
+        "Reconcile is level-triggered: compare desired Spec against actual cluster state.",
+        "Return client.IgnoreNotFound(err) so deleted objects stop retrying.",
+        "Use controllerutil.CreateOrUpdate and .Owns() for idempotent self-healing."
+      ],
+      "line": "Level-triggered loops, watches, events, and idempotent Go logic.",
+      "intro": "Master the Reconcile() lifecycle: reading from shared informer caches, handling deletions cleanly, requeuing with backoff, and writing idempotent child updates.",
+      "story": {
+        "beat": "Act 4 · Chapter 3: The Reconcile Loop",
+        "hook": "Teammate: \"Our Website resource saved cleanly to etcd, why aren't changes creating or updating Pods yet?\"",
+        "break": "A CRD only stores schema data; without Reconcile(), nothing watches objects or heals drift.",
+        "fix": "Implement WebsiteReconciler.Reconcile() with r.Get(), CreateOrUpdate(), and Owns() watches.",
+        "verify": "Start make run, patch Website.Spec, and watch Reconcile() converge cluster state idempotently."
+      },
+      "recipes": []
+    },
+    {
+      "id": "crd",
+      "label": "CRDs & Custom Resources",
+      "advanced": true,
+      "time": "~7 min estimate",
+      "inShort": [
+        "A CRD extends kube-apiserver with custom Group/Version/Kind schemas.",
+        "OpenAPI v3 validation tags reject invalid manifests before etcd.",
+        "+kubebuilder:subresource:status isolates status updates from spec."
+      ],
+      "line": "Define OpenAPI schemas, API versions, and spec/status cleanly.",
+      "intro": "Teach kube-apiserver a brand-new Kubernetes resource type (`Website`), validate inputs synchronously with OpenAPI rules, and expose `kubectl explain` docs.",
+      "story": {
+        "beat": "Act 4 · Chapter 4: CRDs & Custom Resources",
+        "hook": "Teammate: \"Instead of copying 40 lines of Deployment + Service YAML, can users apply a single Website manifest?\"",
+        "break": "Without a CRD schema, kube-apiserver rejects custom kinds, or worse, unvalidated values like replicas: 9 reach etcd.",
+        "fix": "Define WebsiteSpec + WebsiteStatus with MinLength/Minimum/Maximum markers and install websites.web.klu.edu.",
+        "verify": "Apply website-valid.yaml (accepted) and website-invalid-replicas.yaml (422 Invalid at API server)."
+      },
+      "recipes": []
+    },
+    {
+      "id": "rbac",
+      "label": "RBAC & ServiceAccounts",
+      "advanced": true,
+      "time": "~6 min estimate",
+      "inShort": [
+        "Operators authenticate via a ServiceAccount inside the cluster.",
+        "Role/ClusterRole define apiGroups, resources, and verbs; Bindings attach them.",
+        "Use +kubebuilder:rbac markers so make manifests keeps role.yaml exact."
+      ],
+      "line": "Least-privilege Roles, ClusterRoles, ServiceAccounts, and markers.",
+      "intro": "Configure least-privilege Kubernetes RBAC for your Operator using ServiceAccounts, Roles, ClusterRoles, and +kubebuilder:rbac markers so in-cluster Pods never hit 403 Forbidden.",
+      "story": {
+        "beat": "Act 4 · Chapter 5: RBAC & ServiceAccounts",
+        "hook": "Teammate: \"Our Operator worked locally with make run, but crashed with Forbidden (403) inside the cluster!\"",
+        "break": "make run uses your admin kubeconfig; inside the cluster, the manager Pod uses a restricted ServiceAccount.",
+        "fix": "Declare +kubebuilder:rbac markers for websites, deployments, services, and configmaps, then run make manifests.",
+        "verify": "Confirm permissions with kubectl auth can-i create deployments --as=system:serviceaccount:..."
+      },
+      "recipes": []
+    },
+    {
+      "id": "op-config",
+      "label": "ConfigMaps in Operators",
+      "advanced": true,
+      "time": "~6 min estimate",
+      "inShort": [
+        "Reconcile a ConfigMap from CR fields instead of rebuilding images.",
+        "Mount ConfigMaps at /usr/share/nginx/html or inject keys via envFrom.",
+        "Use SetControllerReference and config checksums to propagate updates."
+      ],
+      "line": "Inject and dynamically reconcile ConfigMaps into managed Pods.",
+      "intro": "Turn Custom Resource configuration (`Website.Spec.Message`) into live nginx web content or app config by reconciling an owned ConfigMap and mounting it into Pods.",
+      "story": {
+        "beat": "Act 4 · Chapter 6: ConfigMaps in Operators",
+        "hook": "Teammate: \"Every time we update Website.Spec.Message, we don't want to rebuild the container image!\"",
+        "break": "Static config baked into container images forces slow rebuilds and makes dynamic CRs useless.",
+        "fix": "Reconcile a ConfigMap carrying index.html, mount it into the Deployment Pod template, and hash edits on change.",
+        "verify": "Edit Website.Spec.Message and verify updated HTML inside the running Pod and Service."
+      },
+      "recipes": []
+    },
+    {
+      "id": "capstone",
+      "label": "Capstone: WebApp Operator",
+      "advanced": true,
+      "time": "~10 min estimate",
+      "inShort": [
+        "Unites CRD schema + Reconcile() + ConfigMap + Deployment + Service + RBAC.",
+        "SetControllerReference enables automatic cascading garbage collection.",
+        "Status.Conditions (Available=True) report health via r.Status().Update()."
+      ],
+      "line": "Complete WebApp Operator tying CRDs, Reconcile, RBAC, and workloads together.",
+      "intro": "Bring every piece of Act 4 together in an end-to-end WebApp / Website Operator: validate user specs via CRD, reconcile ConfigMap + Deployment + Service with RBAC, report Status Conditions, and clean up automatically.",
+      "story": {
+        "beat": "Act 4 · Chapter 7 (Capstone): Complete WebApp Operator",
+        "hook": "Final Challenge: \"One YAML apply creates the HTML ConfigMap, 2x nginx Pods, and ClusterIP Service, and deleting it removes everything.\"",
+        "break": "Managing Deployments, Services, ConfigMaps, RBAC, and cleanup separately causes drift and orphaned Pods.",
+        "fix": "Combine OpenAPI CRD validation, CreateOrUpdate, SetControllerReference, Status Conditions, and least-privilege RBAC.",
+        "verify": "Apply website-valid.yaml, verify Website + Deployment + Service + ConfigMap, then delete Website to watch GC."
+      },
+      "recipes": []
     }
   ],
   "commands": [
@@ -821,6 +968,106 @@
       "cmd": "docker system prune",
       "desc": "Removes stopped containers, unused networks and dangling images.",
       "when": "When your disk fills up."
+    },
+    {
+      "cat": "kubebuilder",
+      "top": true,
+      "cmd": "kubebuilder init --domain klu.edu --repo example.com/website-operator",
+      "desc": "Initializes a Kubebuilder v4 Operator workspace with go.mod, Makefile, cmd/main.go, and config/.",
+      "when": "Starting a brand-new Operator project from an empty directory.",
+      "lab": 5
+    },
+    {
+      "cat": "kubebuilder",
+      "cmd": "kubebuilder create api --group web --version v1alpha1 --kind Website --resource --controller",
+      "desc": "Generates api/v1alpha1/website_types.go and internal/controller/website_controller.go.",
+      "when": "Adding a new CRD API and controller reconciler.",
+      "lab": 5
+    },
+    {
+      "cat": "makefile",
+      "top": true,
+      "cmd": "make manifests generate",
+      "desc": "Runs controller-gen to generate CRD YAML, RBAC ClusterRole rules, and zz_generated.deepcopy.go.",
+      "when": "Every time you change Go validation or RBAC tags.",
+      "lab": 5
+    },
+    {
+      "cat": "makefile",
+      "cmd": "make install",
+      "desc": "Installs generated CRD manifests into the active Kubernetes cluster.",
+      "when": "Registering custom resource types with kube-apiserver.",
+      "lab": 5
+    },
+    {
+      "cat": "reconcile",
+      "top": true,
+      "cmd": "make run",
+      "desc": "Runs the controller-runtime manager locally using ~/.kube/config.",
+      "when": "Streaming Reconcile() logs during active development.",
+      "lab": 5
+    },
+    {
+      "cat": "reconcile",
+      "cmd": "kubectl get websites -A -w",
+      "desc": "Watches Website custom resources as Reconcile() processes events.",
+      "when": "Confirming reconciliation and status updates live.",
+      "lab": 5
+    },
+    {
+      "cat": "crd",
+      "top": true,
+      "cmd": "kubectl get crd websites.web.klu.edu && kubectl explain website.spec",
+      "desc": "Confirms the CRD is installed and prints its generated OpenAPI v3 schema documentation.",
+      "when": "Inspecting validation constraints and spec fields.",
+      "lab": 5
+    },
+    {
+      "cat": "crd",
+      "cmd": "kubectl apply -f website-invalid-replicas.yaml",
+      "desc": "Demonstrates kube-apiserver rejecting bad spec values synchronously before etcd.",
+      "when": "Testing OpenAPI validation rules cleanly.",
+      "lab": 5
+    },
+    {
+      "cat": "rbac",
+      "top": true,
+      "cmd": "kubectl auth can-i create deployments --as=system:serviceaccount:website-operator-system:website-operator-controller-manager",
+      "desc": "Simulates RBAC authorization checks for your Operator's in-cluster ServiceAccount.",
+      "when": "Verifying least-privilege Role/ClusterRole permissions before deploying."
+    },
+    {
+      "cat": "rbac",
+      "cmd": "kubectl get clusterrole website-operator-manager-role -o yaml",
+      "desc": "Inspects the RBAC rules generated from +kubebuilder:rbac markers.",
+      "when": "Auditing allowed apiGroups, resources, and verbs."
+    },
+    {
+      "cat": "op-config",
+      "top": true,
+      "cmd": "kubectl get configmap home-html -o jsonpath='{.data.index\\.html}'",
+      "desc": "Reads HTML content reconciled by your Operator into the owned ConfigMap.",
+      "when": "Checking that Website.Spec.Message synced to the Pod volume."
+    },
+    {
+      "cat": "op-config",
+      "cmd": "kubectl describe deploy home | grep -A4 Mounts",
+      "desc": "Verifies the ConfigMap volume mount path inside the managed Deployment Pods.",
+      "when": "Debugging nginx or app configuration injection."
+    },
+    {
+      "cat": "capstone",
+      "top": true,
+      "cmd": "kubectl apply -f website-valid.yaml && kubectl get website,deploy,svc,cm",
+      "desc": "Applies one Website CR and inspects all reconciled workloads in one command.",
+      "when": "Validating the full end-to-end WebApp Operator capstone.",
+      "lab": 5
+    },
+    {
+      "cat": "capstone",
+      "cmd": "kubectl get deployment -o jsonpath='{.items[*].metadata.ownerReferences[*].name}'",
+      "desc": "Confirms child Deployments carry ownerReferences back to Website for automatic GC.",
+      "when": "Testing cascading cleanup on kubectl delete website."
     }
   ],
   "recipes": [

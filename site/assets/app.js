@@ -214,7 +214,7 @@
     ],
   };
 
-  if (session && diagram) {
+  if (session && diagram && !document.querySelector('[data-hero-island]')) {
     let runId = 0;
     const HERO_POD_SVG = '<svg class="k8s-hex" viewBox="0 0 40 40" width="18" height="18" aria-hidden="true"><polygon points="20,2 34,9 38,24 28,36 12,36 2,24 6,9" fill="currentColor"/><polygon points="20,10 29,15 29,25 20,30 11,25 11,15" fill="none" stroke="#fff" stroke-width="2"/><path d="M11 15l9 5 9-5M20 20v10" stroke="#fff" stroke-width="1.8"/></svg>';
     const w1Pods = diagram.querySelector('[data-node-pods="w1"]');
@@ -366,7 +366,7 @@
 
   /* home: interactive first deployment hierarchy simulator */
   const deploySim = document.querySelector('[data-deploy-sim]');
-  if (deploySim) {
+  if (deploySim && !deploySim.hasAttribute('data-deploy-island')) {
     const applyBtn = deploySim.querySelector('[data-sim-apply]');
     const killBtn = deploySim.querySelector('[data-sim-kill]');
     const resetBtn = deploySim.querySelector('[data-sim-reset]');
@@ -1014,6 +1014,27 @@
     syncVisibility();
     renderYaml();
   }
+
+  /* Act 4 knowledge-check quizzes */
+  document.querySelectorAll('[data-act4-quiz]').forEach((qBox) => {
+    const ans = Number(qBox.dataset.answer);
+    const status = qBox.querySelector('[data-q-status]');
+    const explain = qBox.querySelector('[data-q-explain]');
+    const btns = [...qBox.querySelectorAll('[data-q-opt]')];
+    btns.forEach((b) => {
+      b.addEventListener('click', () => {
+        const picked = Number(b.dataset.qOpt);
+        const ok = picked === ans;
+        btns.forEach((btn) => {
+          btn.classList.remove('key--primary');
+          btn.setAttribute('aria-pressed', String(btn === b));
+        });
+        b.classList.add('key--primary');
+        if (status) status.textContent = ok ? 'Correct' : 'Try again';
+        if (explain) explain.hidden = !ok;
+      });
+    });
+  });
 
   /* troubleshooting symptom chips */
   const troubleWrap = document.querySelector('[data-trouble-chips]');
